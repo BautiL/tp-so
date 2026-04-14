@@ -17,9 +17,16 @@ typedef struct {
 } t_buffer;
 
 typedef struct {
-    uint8_t codigo_operacion;
+    op_code codigo_operacion;
     t_buffer* buffer;
 } t_paquete;
+
+typedef enum {
+    HANDSHAKE_CPU = 1,
+    HANDSHAKE_KERNEL = 2,
+    HANDSHAKE_MEMORY = 3,
+    HANDSHAKE_STICK = 4
+} op_code;
 
 /**
  * @name iniciar_servidor
@@ -56,7 +63,7 @@ int crear_conexion(char *ip, char* puerto);
  */
 void iniciar_multiplexacion(int socket_servidor, t_log* logger, void (*procesar_mensaje)(int, t_log*));
 
-t_paquete* crear_paquete(uint8_t codigo);
+t_paquete* crear_paquete(op_code codigo);
 void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);
 void enviar_paquete(t_paquete* paquete, int socket_cliente);
 void eliminar_paquete(t_paquete* paquete);

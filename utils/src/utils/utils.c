@@ -119,7 +119,7 @@ void iniciar_multiplexacion(int socket_servidor, t_log* logger, void (*procesar_
     }
 }
 
-t_paquete* crear_paquete(uint8_t codigo) {
+t_paquete* crear_paquete(op_code codigo) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = codigo;
     paquete->buffer = malloc(sizeof(t_buffer));
