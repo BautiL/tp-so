@@ -23,9 +23,11 @@ typedef struct {
 
 typedef enum {
     HANDSHAKE_CPU = 1,
-    HANDSHAKE_KERNEL = 2,
-    HANDSHAKE_MEMORY = 3,
-    HANDSHAKE_STICK = 4
+    HANDSHAKE_KERNEL_SCHEDULER = 2,
+    HANDSHAKE_KERNEL_MEMORY = 3,
+    HANDSHAKE_MEMORY_STICK = 4,
+    HANDSHAKE_IO = 5,
+    HANDSHAKE_SWAP = 6
 } op_code;
 
 /**
