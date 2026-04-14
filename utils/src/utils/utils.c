@@ -161,3 +161,41 @@ void enviar_paquete(t_paquete* paquete, int socket_cliente) {
 
     free(a_enviar);
 }
+
+t_buffer* recibir_buffer(int socket_cliente) {
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+
+    // 1. Primero recibimos el tamaño del buffer (que mandamos en enviar_paquete)
+    recv(socket_cliente, &(buffer->size), sizeof(int), MSG_WAITALL);
+
+    // 2. Pedimos memoria para el contenido y lo recibimos
+    buffer->stream = malloc(buffer->size);
+    recv(socket_cliente, buffer->stream, buffer->size, MSG_WAITALL);
+    
+    buffer->offset = 0; // Arrancamos a leer desde el principio
+    return buffer;
+}
+
+void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio) {
+    // Copiamos del stream al destino, partiendo desde el offset actual
+    memcpy(destino, buffer->stream + buffer->offset, tamanio);
+    
+    // Avanzamos el offset para la próxima extracción
+    buffer->offset += tamanio;
+}
+
+char* extraer_string_de_buffer(t_buffer* buffer) {
+    int length;
+    // Las strings se mandan como: [TAMAÑO (int)][CONTENIDO (char*)]
+    extraer_de_buffer(buffer, &length, sizeof(int));
+    
+    char* valor = malloc(length);
+    extraer_de_buffer(buffer, valor, length);
+    
+    return valor;
+}
+
+void eliminar_buffer(t_buffer* buffer) {
+    free(buffer->stream);
+    free(buffer);
+}
