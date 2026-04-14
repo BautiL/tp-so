@@ -16,17 +16,19 @@ typedef struct {
     void* stream; // Los bytes mágicos
 } t_buffer;
 
+typedef enum {
+    HANDSHAKE_CPU = 1,
+    HANDSHAKE_KERNEL = 2,
+    HANDSHAKE_MEMORY = 3,
+    HANDSHAKE_STICK = 4,
+    HANDSHAKE_IO = 5
+} op_code;
+
 typedef struct {
     op_code codigo_operacion;
     t_buffer* buffer;
 } t_paquete;
 
-typedef enum {
-    HANDSHAKE_CPU = 1,
-    HANDSHAKE_KERNEL = 2,
-    HANDSHAKE_MEMORY = 3,
-    HANDSHAKE_STICK = 4
-} op_code;
 
 /**
  * @name iniciar_servidor
@@ -76,5 +78,15 @@ void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio);
 
 // Especial para strings (porque manejan memoria dinámica)
 char* extraer_string_de_buffer(t_buffer* buffer);
+
+
+/**
+ * @name cliente_Handshake
+ * @brief Realiza el handshake de parte del cliente, enviando desde que modulo se conecta y esperando respuesta ok = 1 de parte del servidor
+ * @param socket_cliente El FD del cliente.
+ * @param modulo modulo del cliente desde el que se inicia la comunicacion con el servidor.
+ * @param logger Puntero al logger para registrar eventos.
+ */
+int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger);
 
 #endif /* UTILS_SOCKETS_H_ */

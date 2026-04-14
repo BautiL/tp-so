@@ -162,6 +162,7 @@ void enviar_paquete(t_paquete* paquete, int socket_cliente) {
     free(a_enviar);
 }
 
+
 t_buffer* recibir_buffer(int socket_cliente) {
     t_buffer* buffer = malloc(sizeof(t_buffer));
 
@@ -198,4 +199,28 @@ char* extraer_string_de_buffer(t_buffer* buffer) {
 void eliminar_buffer(t_buffer* buffer) {
     free(buffer->stream);
     free(buffer);
+}
+
+int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger){
+    //Envio el modulo desde el cual se envia el mensaje 
+    if(send(socket_cliente, &codigoOperacion,sizeof(int), 0) == -1){
+        log_error(logger, "Error enviando hanshake");
+    }
+    
+    //Espero respuesta de parte del servidor 
+    int respuesta;
+    int err = recv(socket_cliente, &respuesta, sizeof(int), MSG_WAITALL);
+
+    if(err <= 0){
+        log_error(logger, "Error recibiendo respuesta del servidor");
+        return -1;
+    }
+    if(respuesta != 1){
+        log_error(logger, "Handshake Rechazado");
+        return -1;
+    }
+
+    log_info(logger, "Handshake OK");
+
+    return 1;
 }
