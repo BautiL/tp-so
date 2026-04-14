@@ -11,10 +11,11 @@ void conectarse_a_servidores(t_config* config, t_log* logger) {
     char* ip_memoria = config_get_string_value(config, "IP_MEMORY");
     char* puerto_memoria = config_get_string_value(config, "PUERTO_MEMORY");
     fd_kernel_memory = crear_conexion(ip_memoria, puerto_memoria);
+    op_code cpu_id = HANDSHAKE_CPU;
     
     if (fd_kernel_memory != -1) {
         log_info(logger, "Conectado a Kernel Memory (FD: %d)", fd_kernel_memory);
-        // Opcional: Enviar handshake
+        send(fd_kernel_memory, &cpu_id, sizeof(op_code), 0);
     }
 
     // 2. Conexión a Kernel Scheduler
@@ -24,6 +25,7 @@ void conectarse_a_servidores(t_config* config, t_log* logger) {
     
     if (fd_kernel_scheduler != -1) {
         log_info(logger, "Conectado a Kernel Scheduler (FD: %d)", fd_kernel_scheduler);
+        send(fd_kernel_scheduler, &cpu_id, sizeof(op_code), 0);
     }
 
     // 3. Conexión a Memory Stick
@@ -33,6 +35,7 @@ void conectarse_a_servidores(t_config* config, t_log* logger) {
     
     if (fd_memory_stick != -1) {
         log_info(logger, "Conectado a Memory Stick (FD: %d)", fd_memory_stick);
+        send(fd_memory_stick, &cpu_id, sizeof(op_code), 0);
     }
 }
 
