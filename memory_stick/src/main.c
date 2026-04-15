@@ -43,18 +43,18 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
 int main(int argc, char* argv[]) {
     saludar("memory_stick");
     // 1. Inicialización básica
-    t_log* logger = log_create("stick.log", "MODULO", 1, LOG_LEVEL_INFO);
+    t_log* logger = log_create("stick.log", "MEMORY_STICK", 1, LOG_LEVEL_INFO);
     t_config* config = config_create("stick.config");
 
-    /*// 2. PASO A: Conectarse al Kernel (Cliente)
-    char* ip_kernel = config_get_string_value(config, "IP_KERNEL");
-    char* puerto_kernel = config_get_string_value(config, "PUERTO_KERNEL");
-    int fd_kernel = crear_conexion(ip_kernel, puerto_kernel);
+    /*// 2. PASO A: Conectarse al Kernel Memory (Cliente)
+    char* ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
+    char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
+    int fd_kernel = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
     if (fd_kernel != -1) {
         op_code mi_id = HANDSHAKE_STICK;
         send(fd_kernel, &mi_id, sizeof(op_code), 0);
-        log_info(logger, "Handshake enviado al Kernel.");
+        log_info(logger, "Handshake enviado al Kernel Memory.");
     }*/
 
     // 3. PASO B: Esperar a la CPU (Servidor)
