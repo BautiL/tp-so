@@ -47,7 +47,11 @@ int crear_conexion(char *ip, char* puerto) {
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
 
-    getaddrinfo(ip, puerto, &hints, &server_info);
+    int result = getaddrinfo(ip, puerto, &hints, &server_info);
+    if (result != 0) {
+        // Log the error if a logger is available, or handle as needed
+        return -1; // Error resolving address
+    }
 
     // Creamos el socket
     int socket_cliente = socket(server_info->ai_family,

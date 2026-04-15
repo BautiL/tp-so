@@ -1,4 +1,8 @@
 #include <utils/hello.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <commons/log.h>
+#include <commons/config.h>
 #include <utils/utils.h>
 
 // FDs de servidores
@@ -7,11 +11,12 @@ int fd_kernel_memory = -1;
 int fd_memory_stick = -1;
 
 void conectarse_a_servidores(t_config* config, t_log* logger) {
+    op_code cpu_id = HANDSHAKE_CPU;
     // 1. Conexión a Kernel Memory
-    char* ip_memoria = config_get_string_value(config, "IP_MEMORY");
+    /*char* ip_memoria = config_get_string_value(config, "IP_MEMORY");
     char* puerto_memoria = config_get_string_value(config, "PUERTO_MEMORY");
     fd_kernel_memory = crear_conexion(ip_memoria, puerto_memoria);
-    op_code cpu_id = HANDSHAKE_CPU;
+    
     
     if (fd_kernel_memory != -1) {
         log_info(logger, "Conectado a Kernel Memory (FD: %d)", fd_kernel_memory);
@@ -26,7 +31,7 @@ void conectarse_a_servidores(t_config* config, t_log* logger) {
     if (fd_kernel_scheduler != -1) {
         log_info(logger, "Conectado a Kernel Scheduler (FD: %d)", fd_kernel_scheduler);
         send(fd_kernel_scheduler, &cpu_id, sizeof(op_code), 0);
-    }
+    }*/
 
     // 3. Conexión a Memory Stick
     char* ip_stick = config_get_string_value(config, "IP_STICK");

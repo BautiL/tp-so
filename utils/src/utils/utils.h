@@ -10,36 +10,27 @@
 #include <string.h>
 #include <sys/select.h>
 
-typedef struct {
-    uint32_t size; // Tamaño del contenido
-    uint32_t offset; // Posición de lectura/escritura
-    void* stream; // Los bytes mágicos
-} t_buffer;
-
-typedef enum {
-    HANDSHAKE_CPU = 1,
-    HANDSHAKE_KERNEL = 2,
-    HANDSHAKE_MEMORY = 3,
-    HANDSHAKE_STICK = 4,
-    HANDSHAKE_IO = 5
-} op_code;
-
-typedef struct {
-    op_code codigo_operacion;
-    t_buffer* buffer;
-} t_paquete;
-
-<<<<<<< HEAD
 typedef enum {
     HANDSHAKE_CPU = 1,
     HANDSHAKE_KERNEL_SCHEDULER = 2,
     HANDSHAKE_KERNEL_MEMORY = 3,
     HANDSHAKE_MEMORY_STICK = 4,
     HANDSHAKE_IO = 5,
-    HANDSHAKE_SWAP = 6
+    HANDSHAKE_SWAP = 6,
+
+    LECTURA_MEMORIA = 7,
+    ESCRITURA_MEMORIA = 8,
 } op_code;
-=======
->>>>>>> 27873ffc3365e07b9e30dc5ba5e2ebf1deb0bffd
+typedef struct {
+    uint32_t size; // Tamaño del contenido
+    uint32_t offset; // Posición de lectura/escritura
+    void* stream; // Los bytes mágicos
+} t_buffer;
+
+typedef struct {
+    op_code codigo_operacion;
+    t_buffer* buffer;
+} t_paquete;
 
 /**
  * @name iniciar_servidor
