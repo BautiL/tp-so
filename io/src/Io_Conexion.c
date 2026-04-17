@@ -1,6 +1,6 @@
 #include "Io_Conexion.h"
 
-int conexion_kernel = -1;
+int fd_cliente_Kernel = -1;
 
 void conectarse_a_KernelScheduler(t_config* config, t_log* logger){
     
@@ -11,16 +11,20 @@ ip_kernel = config_get_string_value(config, "IP_KERNEL");
 puerto_kernel = config_get_string_value(config,"PUERTO_KERNEL");
 
 //Inicio conexion en ese ip y puerto
-conexion_kernel = crear_conexion(ip_kernel, puerto_kernel);
-if (conexion_kernel == -1)
+fd_cliente_Kernel = crear_conexion(ip_kernel, puerto_kernel);
+if (fd_cliente_Kernel == -1)
 {
-    log_error(logger, "No se pudo establecer conexion con el kernel de ip: %s y puerto %s", ip_kernel, puerto_kernel);
+    log_error(logger, "No se pudo establecer conexion con el kernel Scheduler de ip: %s y puerto %s", ip_kernel, puerto_kernel);
+    config_destroy(config);
+    log_destroy(logger);
     abort();
 }
 log_info(logger, "## Conectado a Kernel Scheduler");
 
 //Handshake 
-if(cliente_Handshake(conexion_kernel, HANDSHAKE_IO, logger) == -1){
+if(cliente_Handshake(fd_cliente_Kernel, HANDSHAKE_IO, logger) == -1){
+    log_error(logger,"Hanshake rechazado");
+    limpiar_recursos(config, logger);
     exit(EXIT_FAILURE);
 }
 
@@ -53,9 +57,9 @@ void limpiar_recursos(t_config* config, t_log* logger){
     {
         log_destroy(logger);
     }
-    if (conexion_kernel != -1)
+    if (fd_cliente_Kernel != -1)
     {
-        close(conexion_kernel);
+        close(fd_cliente_Kernel);
     }
     
 }
