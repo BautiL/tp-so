@@ -40,8 +40,8 @@ t_config* iniciar_config(char* path_config){
     return nuevo_config;
 }
 
-t_log* iniciar_logger(void){
-    t_log* nuevo_logger = log_create("Io.log", "Io", true, LOG_LEVEL_INFO);
+t_log* iniciar_logger(t_log_level level){
+    t_log* nuevo_logger = log_create("Io.log", "Io", true, level);
     if(nuevo_logger == NULL){
         printf("error al inicializar el logger");
         exit(EXIT_FAILURE);
