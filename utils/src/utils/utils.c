@@ -207,19 +207,19 @@ void eliminar_buffer(t_buffer* buffer) {
 
 int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger){
     //Envio el modulo desde el cual se envia el mensaje 
-    if(send(socket_cliente, &codigoOperacion,sizeof(int), 0) == -1){
+    if(send(socket_cliente, &codigoOperacion,sizeof(op_code), 0) == -1){
         log_error(logger, "Error enviando hanshake");
     }
     
     //Espero respuesta de parte del servidor 
-    int respuesta;
-    int err = recv(socket_cliente, &respuesta, sizeof(int), MSG_WAITALL);
+    op_code respuesta;
+    int err = recv(socket_cliente, &respuesta, sizeof(op_code), MSG_WAITALL);
 
     if(err <= 0){
         log_error(logger, "Error recibiendo respuesta del servidor");
         return -1;
     }
-    if(respuesta != 1){
+    if(respuesta != HANDSHAKE_OK){
         log_error(logger, "Handshake Rechazado");
         return -1;
     }

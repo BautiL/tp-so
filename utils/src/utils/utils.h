@@ -9,6 +9,8 @@
 #include <commons/log.h>
 #include <string.h>
 #include <sys/select.h>
+#include <pthread.h>
+#include <commons/config.h>
 
 typedef enum {
     HANDSHAKE_CPU = 1,
@@ -17,9 +19,10 @@ typedef enum {
     HANDSHAKE_MEMORY_STICK = 4,
     HANDSHAKE_IO = 5,
     HANDSHAKE_SWAP = 6,
+    HANDSHAKE_OK = 7,
 
-    LECTURA_MEMORIA = 7,
-    ESCRITURA_MEMORIA = 8,
+    LECTURA_MEMORIA = 8,
+    ESCRITURA_MEMORIA = 9,
 } op_code;
 typedef struct {
     uint32_t size; // Tamaño del contenido

@@ -7,8 +7,8 @@ void conectarse_a_KernelScheduler(t_config* config, t_log* logger){
 char* ip_kernel, *puerto_kernel;
 
 //Busco ip y puerto en el archivo .config
-ip_kernel = config_get_string_value(config, "IP_KERNEL");
-puerto_kernel = config_get_string_value(config,"PUERTO_KERNEL");
+ip_kernel = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
+puerto_kernel = config_get_string_value(config,"PUERTO_KERNEL_SCHEDULER");
 
 //Inicio conexion en ese ip y puerto
 fd_cliente_Kernel = crear_conexion(ip_kernel, puerto_kernel);

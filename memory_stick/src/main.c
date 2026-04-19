@@ -46,16 +46,16 @@ int main(int argc, char* argv[]) {
     t_log* logger = log_create("stick.log", "MEMORY_STICK", 1, LOG_LEVEL_INFO);
     t_config* config = config_create("stick.config");
 
-    /*// 2. PASO A: Conectarse al Kernel Memory (Cliente)
+    // 2. PASO A: Conectarse al Kernel Memory (Cliente)
     char* ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
     char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
     int fd_kernel = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
     if (fd_kernel != -1) {
-        op_code mi_id = HANDSHAKE_STICK;
+        op_code mi_id = HANDSHAKE_MEMORY_STICK;
         send(fd_kernel, &mi_id, sizeof(op_code), 0);
         log_info(logger, "Handshake enviado al Kernel Memory.");
-    }*/
+    }
 
     // 3. PASO B: Esperar a la CPU (Servidor)
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");

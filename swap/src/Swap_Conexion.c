@@ -4,29 +4,29 @@ int fd_cliente_KernelMemory = -1;
 
 void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     
-char* ip_kernelMemory, *puerto_kernelMemory;
+    char* ip_kernelMemory, *puerto_kernelMemory;
 
-//Busco ip y puerto en el archivo .config
-ip_kernelMemory = config_get_string_value(config, "IP_KERNEL");
-puerto_kernelMemory = config_get_string_value(config,"PUERTO_KERNEL");
+    //Busco ip y puerto en el archivo .config
+    ip_kernelMemory = config_get_string_value(config, "IP_KERNEL_MEMORY");
+    puerto_kernelMemory = config_get_string_value(config,"PUERTO_KERNEL_MEMORY");
 
-//Inicio conexion en ese ip y puerto
-fd_cliente_KernelMemory = crear_conexion(ip_kernelMemory, puerto_kernelMemory);
-if (fd_cliente_KernelMemory == -1)
-{
-    log_error(logger, "No se pudo establecer conexion con el kernel Memory de ip: %s y puerto %s", ip_kernelMemory, puerto_kernelMemory);
-    config_destroy(config);
-    log_destroy(logger);
-    abort();
-}
-log_info(logger, "## Conectado a Kernel Memory");
+    //Inicio conexion en ese ip y puerto
+    fd_cliente_KernelMemory = crear_conexion(ip_kernelMemory, puerto_kernelMemory);
+    if (fd_cliente_KernelMemory == -1)
+    {
+        log_error(logger, "No se pudo establecer conexion con el kernel Memory de ip: %s y puerto %s", ip_kernelMemory, puerto_kernelMemory);
+        config_destroy(config);
+        log_destroy(logger);
+        abort();
+    }
+    log_info(logger, "## Conectado a Kernel Memory");
 
-//Handshake 
-if(cliente_Handshake(fd_cliente_KernelMemory, HANDSHAKE_SWAP, logger) == -1){
-    log_error(logger,"Hanshake rechazado");
-    limpiar_recursos(config, logger);
-    exit(EXIT_FAILURE);
-}
+    //Handshake 
+    if(cliente_Handshake(fd_cliente_KernelMemory, HANDSHAKE_SWAP, logger) == -1){
+        log_error(logger,"Hanshake rechazado");
+        limpiar_recursos(config, logger);
+        exit(EXIT_FAILURE);
+    }
 
 }
 
