@@ -70,7 +70,7 @@ int main(int argc, char* argv[]) {
     t_log* logger = log_create("cpu.log", "CPU", 1, LOG_LEVEL_INFO);
     
     // 2. Crear el Config
-    t_config* config = config_create("cpu.config");
+    t_config* config = config_create("../src/cpu.config");
 
     if (config == NULL) {
         log_error(logger, "No se pudo leer el archivo de configuración");

@@ -4,7 +4,7 @@
 int main(int argc, char* argv[]) {
     saludar("kernel_scheduler");    
     //Inicializar config
-    t_config* config = iniciar_config("kernel_scheduler.config");
+    t_config* config = iniciar_config("../src/kernel_scheduler.config");
 
     //Inicializar logger
     t_log * logger = iniciar_logger();

@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
     saludar("memory_stick");
     // 1. Inicialización básica
     t_log* logger = log_create("stick.log", "MEMORY_STICK", 1, LOG_LEVEL_INFO);
-    t_config* config = config_create("stick.config");
+    t_config* config = config_create("../src/stick.config");
 
     // 2. PASO A: Conectarse al Kernel Memory (Cliente)
     char* ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");

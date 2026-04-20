@@ -80,7 +80,7 @@ int main(int argc, char* argv[]) {
 
     // 1. Inicialización
     logger = log_create("kernel_memory.log", "MEMORY", 1, LOG_LEVEL_INFO);
-    t_config* config = config_create("kernel_memory.config");
+    t_config* config = config_create("../src/kernel_memory.config");
 
     if (config == NULL) {
         log_error(logger, "Error al cargar configuración");
