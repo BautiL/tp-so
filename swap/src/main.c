@@ -5,7 +5,7 @@ int main(int argc, char* argv[]) {
     saludar("swap");
 
     // 1. Inicializar config
-    t_config* config = iniciar_config("s../src/swap.config");
+    t_config* config = iniciar_config("../src/swap.config");
 
     // 2. Inicializar logger
     t_log* logger = iniciar_logger();

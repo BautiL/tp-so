@@ -76,6 +76,7 @@ void *atender_cliente(void* args){
         log_warning(logger, "Un modulo se desconectó.");
     }
     int handshakeOk = 1;
+    int handshakeIo = HANDSHAKE_OK;
     switch (cod_op)
     {
     case HANDSHAKE_CPU:
@@ -84,7 +85,7 @@ void *atender_cliente(void* args){
         break;
     case HANDSHAKE_IO:
         log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>
-        send(socket_cliente, &handshakeOk, sizeof(int),0);
+        send(socket_cliente, &handshakeIo, sizeof(int),0);
         break;
     default:
         log_warning(logger,"Operación desconocida");

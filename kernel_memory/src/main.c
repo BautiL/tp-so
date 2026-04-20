@@ -46,6 +46,11 @@ void atender_cliente_nuevo(void* arg) {
             devolver_handshake(socket_cliente, logger);
             break;
 
+        case HANDSHAKE_MEMORY_STICK:
+            log_info(logger, "Handshake recibido: Memory Stick.");
+            devolver_handshake(socket_cliente, logger);
+            break;
+
         default:
             log_warning(logger, "Handshake desconocido o no autorizado.");
             close(socket_cliente);
