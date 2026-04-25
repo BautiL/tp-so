@@ -1,0 +1,50 @@
+#ifndef INSTRUCCIONES_H_
+#define INSTRUCCIONES_H_
+
+typedef struct {
+    uint32_t pc;
+    uint8_t ax;
+    uint8_t bx;
+    uint8_t cx;
+    uint8_t dx;
+    uint32_t eax;
+    uint32_t ebx;
+    uint32_t ecx;
+    uint32_t edx;
+    uint32_t si;
+    uint32_t di;
+} t_registros;
+
+extern t_registros registros_cpu;
+
+typedef enum {
+    SET,
+    SUM,
+    SUB,
+    JNZ,
+    IO_GEN_SLEEP,
+    MOV_IN,
+    MOV_OUT,
+    EXIT
+} t_op_code_instruccion;
+
+typedef struct {
+    t_op_code_instruccion opcode;
+    char** params; // Un array de strings para los parámetros
+} t_instruccion;
+
+typedef struct {
+    uint32_t pid;
+    uint32_t quantum;
+    
+    t_registros registros;
+} t_pcb;
+
+extern t_pcb pcb_actual;
+
+typedef struct {
+    uint32_t pid;
+    uint32_t pc;
+} t_solicitud_instruccion;
+
+#endif /* INSTRUCCIONES_H_ */

@@ -23,6 +23,7 @@ typedef enum {
 
     LECTURA_MEMORIA = 8,
     ESCRITURA_MEMORIA = 9,
+    SOLICITUD = 10
 } op_code;
 typedef struct {
     uint32_t size; // Tamaño del contenido
@@ -93,5 +94,7 @@ char* extraer_string_de_buffer(t_buffer* buffer);
  * @param logger Puntero al logger para registrar eventos.
  */
 int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger);
+
+char* recibir_string(int socket);
 
 #endif /* UTILS_SOCKETS_H_ */

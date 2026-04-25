@@ -228,3 +228,23 @@ int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger
 
     return 1;
 }
+
+char* recibir_string(int socket) {
+    uint32_t tamanio;
+    // 1. Recibimos el tamaño (Si da error, devolvemos NULL)
+    if (recv(socket, &tamanio, sizeof(uint32_t), MSG_WAITALL) <= 0) {
+        return NULL; 
+    }
+
+    // 2. Preparamos la memoria
+    char* texto = malloc(tamanio + 1);
+
+    // 3. Recibimos el texto real
+    if (recv(socket, texto, tamanio, MSG_WAITALL) <= 0) {
+        free(texto);
+        return NULL;
+    }
+
+    texto[tamanio] = '\0';
+    return texto;
+}
