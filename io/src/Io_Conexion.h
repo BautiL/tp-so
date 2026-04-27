@@ -7,6 +7,8 @@
 #include<commons/log.h>
 #include<commons/config.h>
 
+extern int fd_cliente_Kernel;
+
 /**
  * @name conectarse_a_KernelScheduler
  * @brief Inicia una conexion escuchando en una IP y puerto extraidos del config.
