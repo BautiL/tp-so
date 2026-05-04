@@ -8,12 +8,24 @@
 
 #include<commons/log.h>
 #include<commons/config.h>
-
 typedef struct {
     int socket;
     t_log* logger;
 } t_args;
 
+typedef struct {
+    int socket;
+    tipo_io tipo;
+    bool libre;
+} t_io;
+
+extern t_list* lista_io_stdin;
+extern t_list* lista_io_stdout;
+extern t_list* lista_io_sleep;
+
+pthread_mutex_t mutex_io_stdin;
+pthread_mutex_t mutex_io_stdout;
+pthread_mutex_t mutex_io_sleep;
 
 void conectarse_a_KernelMemory(t_config* config, t_log* logger);
 

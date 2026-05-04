@@ -3,6 +3,10 @@
 int fd_servidor_kernel = -1;
 int fd_cliente_kernel_Memory = -1;
 
+t_list* lista_io_stdin = list_create();
+t_list* lista_io_stdout = list_create();
+t_list* lista_io_sleep = list_create();
+
 void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     char *ip_kernel_Memory = config_get_string_value(config,"IP_KERNEL_MEMORY");
     char *puerto_kernel_Memory =config_get_string_value(config,"PUERTO_KERNEL_MEMORY");
@@ -24,7 +28,7 @@ void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     }
 }
 
-//No solo inicia el servidor, sino que tambian se queda escuchando
+//No solo inicia el servidor, sino que tambien se queda escuchando
 
 void iniciar_servidor_Kernel(t_config* config, t_log* logger){
     //Busco ip y puerto de escucha
@@ -84,8 +88,36 @@ void *atender_cliente(void* args){
         send(socket_cliente, &handshakeOk, sizeof(int),0);
         break;
     case HANDSHAKE_IO:
-        log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>
+        log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>   // Falta guardar el socket de clente, y que el io al conectarse pase el tipo que es.
         send(socket_cliente, &handshakeIo, sizeof(int),0);
+
+        tipo_io tipo;
+        recv(socket_cliente, &tipo, sizeof(tipo_io), MSG_WAITALL);
+
+        t_io* nueva_io = malloc(sizeof(t_io));
+        nueva_io->socket = socket_cliente;
+        nueva_io->tipo = tipo;
+        nueva_io->libre = true; 
+
+        switch(tipo){
+        case IO_STDIN:
+            pthread_mutex_lock(&mutex_io_stdin);
+            list_add(lista_io_stdin, nueva_io);
+            pthread_mutex_unlock(&mutex_io_stdin);
+            break;
+
+        case IO_STDOUT:
+            pthread_mutex_lock(&mutex_io_stdout);
+            list_add(lista_io_stdout, nueva_io);
+            pthread_mutex_unlock(&mutex_io_stdout);
+            break;
+
+        case IO_SLEEP:
+            pthread_mutex_lock(&mutex_io_sleep);
+            list_add(lista_io_sleep, nueva_io);
+            pthread_mutex_unlock(&mutex_io_sleep);
+            break;
+        }
         break;
     default:
         log_warning(logger,"Operación desconocida");
