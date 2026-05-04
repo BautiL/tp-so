@@ -40,6 +40,12 @@ typedef struct {
     t_buffer* buffer;
 } t_paquete;
 
+typedef enum {
+    IO_STDIN = 1,
+    IO_STDOUT = 2,
+    IO_SLEEP = 3
+} tipo_io;
+
 /**
  * @name iniciar_servidor
  * @brief Inicia un servidor escuchando en una IP y puerto específicos.

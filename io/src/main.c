@@ -4,12 +4,6 @@
 #include "stdout.h"
 #include "sleep.h"
 
-typedef enum {
-    IO_STDIN = 1,
-    IO_STDOUT = 2,
-    IO_SLEEP = 3
-} tipo_io;
-
 int main(int argc, char* argv[]) {
     saludar("io");
 
@@ -45,6 +39,13 @@ int main(int argc, char* argv[]) {
     }
     // 3. Conectarse al Kernel (incluye handshake), se guarda en la variable -> int conexion_kernel = -1;
     conectarse_a_KernelScheduler(config, logger);
+
+    // 5. Registrar IO en el Kernel: envio el tipo crudo (el Kernel ya hizo handshake)
+    if (send(fd_cliente_Kernel, &tipo, sizeof(tipo), 0) == -1) {
+        log_error(logger, "Error enviando registro de IO");
+        limpiar_recursos(config, logger);
+        exit(EXIT_FAILURE);
+    }
 
     //4.Escuchar el kernel las peticiones de Io que deba hacer
     while (1)
