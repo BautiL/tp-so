@@ -156,12 +156,16 @@ void limpiar_recursos(t_config *config, t_log *logger){
 }
 
 t_config* iniciar_config(char* path_config){
+    printf("Abriendo config en: %s\n", path_config);
+
     t_config* nuevo_config = config_create(path_config);
+
     if (nuevo_config == NULL)
     {
-        printf("error al inicializar el config");
+        printf("ERROR: no se pudo abrir el config\n");
         exit(EXIT_FAILURE);
     }
+
     return nuevo_config;
 }
 
