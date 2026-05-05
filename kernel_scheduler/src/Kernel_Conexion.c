@@ -1,4 +1,5 @@
 #include "Kernel_Conexion.h"
+#include "planificador.h"
 
 int fd_servidor_kernel = -1;
 int fd_cliente_kernel_Memory = -1;
@@ -80,8 +81,11 @@ void *atender_cliente(void* args){
     switch (cod_op)
     {
     case HANDSHAKE_CPU:
-        log_info(logger, "## CPU <ID CPU> Conectada"); //TODO cambiar  <ID CPU>
+        log_info(logger, "## CPU %d Conectada", socket_cliente);
         send(socket_cliente, &handshakeOk, sizeof(int),0);
+
+        agregar_cpu(socket_cliente);
+
         break;
     case HANDSHAKE_IO:
         log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>
