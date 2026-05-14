@@ -20,4 +20,8 @@ void agregar_cpu(int socket);
 // util
 void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb);
 
+void finalizar_proceso(int pid);
+void liberar_cpu(int socket_cpu);
+
+
 #endif

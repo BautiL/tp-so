@@ -1,12 +1,23 @@
 #include "Kernel_Conexion.h"
 #include "planificador.h"
 
+pthread_mutex_t mutex_io_stdin = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_io_stdout = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_io_sleep = PTHREAD_MUTEX_INITIALIZER;
+
 int fd_servidor_kernel = -1;
 int fd_cliente_kernel_Memory = -1;
 
-t_list* lista_io_stdin = list_create();
-t_list* lista_io_stdout = list_create();
-t_list* lista_io_sleep = list_create();
+t_list* lista_io_stdin;
+t_list* lista_io_stdout;
+t_list* lista_io_sleep;
+
+void inicializar_io_lists(){
+
+    lista_io_stdin = list_create();
+    lista_io_stdout = list_create();
+    lista_io_sleep = list_create();
+}
 
 void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     char *ip_kernel_Memory = config_get_string_value(config,"IP_KERNEL_MEMORY");
@@ -15,9 +26,14 @@ void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     fd_cliente_kernel_Memory = crear_conexion(ip_kernel_Memory,puerto_kernel_Memory);
     if (fd_cliente_kernel_Memory == -1)
     {
-        log_error(logger, "No se pudo establecer conexion con el kernel Memory de ip:%s y puerto %s", ip_kernel_Memory, puerto_kernel_Memory);
-        limpiar_recursos(config,logger);
-        config_destroy(config);
+        log_error(logger,
+            "No se pudo establecer conexion con el kernel Memory de ip:%s y puerto %s",
+            ip_kernel_Memory,
+            puerto_kernel_Memory);
+
+        limpiar_recursos(config, logger);
+
+        exit(EXIT_FAILURE);
     }
     
     log_info(logger, "## Conectado a Kernel Memory");
@@ -26,6 +42,7 @@ void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     {
         log_error(logger,"Hanshake rechazado");
         limpiar_recursos(config, logger);
+        exit(EXIT_FAILURE);
     }
 }
 
@@ -41,7 +58,6 @@ void iniciar_servidor_Kernel(t_config* config, t_log* logger){
     if (fd_servidor_kernel == -1)
     {
         log_error(logger, "Error al intentar iniciar el servidor del Kernel Scheduler");
-        log_destroy(logger);
         exit(EXIT_FAILURE);
     }
 
@@ -68,66 +84,112 @@ void iniciar_servidor_Kernel(t_config* config, t_log* logger){
 
 //implemento el handshake
 void *atender_cliente(void* args){
+
     t_args* data = (t_args*) args;
 
     int socket_cliente = data->socket;
     t_log* logger = data->logger;
-    
-    op_code cod_op;
 
     free(args);
 
-    if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
-        log_warning(logger, "Un modulo se desconectó.");
-    }
-    int handshakeOk = 1;
-    int handshakeIo = HANDSHAKE_OK;
-    switch (cod_op)
-    {
-    case HANDSHAKE_CPU:
-        log_info(logger, "## CPU %d Conectada", socket_cliente);
-        send(socket_cliente, &handshakeOk, sizeof(int),0);
+    while(1){
 
-        agregar_cpu(socket_cliente);
+        op_code cod_op;
 
-        break;
-    case HANDSHAKE_IO:
-        log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>   // Falta guardar el socket de clente, y que el io al conectarse pase el tipo que es.
-        send(socket_cliente, &handshakeIo, sizeof(int),0);
-
-        tipo_io tipo;
-        recv(socket_cliente, &tipo, sizeof(tipo_io), MSG_WAITALL);
-
-        t_io* nueva_io = malloc(sizeof(t_io));
-        nueva_io->socket = socket_cliente;
-        nueva_io->tipo = tipo;
-        nueva_io->libre = true; 
-
-        switch(tipo){
-        case IO_STDIN:
-            pthread_mutex_lock(&mutex_io_stdin);
-            list_add(lista_io_stdin, nueva_io);
-            pthread_mutex_unlock(&mutex_io_stdin);
-            break;
-
-        case IO_STDOUT:
-            pthread_mutex_lock(&mutex_io_stdout);
-            list_add(lista_io_stdout, nueva_io);
-            pthread_mutex_unlock(&mutex_io_stdout);
-            break;
-
-        case IO_SLEEP:
-            pthread_mutex_lock(&mutex_io_sleep);
-            list_add(lista_io_sleep, nueva_io);
-            pthread_mutex_unlock(&mutex_io_sleep);
+        if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
+            log_warning(logger, "Un modulo se desconectó.");
             break;
         }
-        break;
-    default:
-        log_warning(logger,"Operación desconocida");
-        break;
+
+        int handshakeOk = 1;
+        int handshakeIo = HANDSHAKE_OK;
+
+        switch (cod_op)
+        {
+
+        case HANDSHAKE_CPU:
+
+            log_info(logger, "## CPU %d Conectada", socket_cliente);
+
+            send(socket_cliente, &handshakeOk, sizeof(int),0);
+
+            agregar_cpu(socket_cliente);
+
+            break;
+
+        case HANDSHAKE_IO: {
+
+            log_info(logger,"## IO Conectada");
+
+            send(socket_cliente, &handshakeIo, sizeof(int),0);
+
+            tipo_io tipo;
+
+            recv(socket_cliente, &tipo, sizeof(tipo_io), MSG_WAITALL);
+
+            t_io* nueva_io = malloc(sizeof(t_io));
+
+            nueva_io->socket = socket_cliente;
+            nueva_io->tipo = tipo;
+            nueva_io->libre = true;
+            switch(tipo){
+
+                case IO_STDIN:
+
+                    pthread_mutex_lock(&mutex_io_stdin);
+
+                    list_add(lista_io_stdin, nueva_io);
+
+                    pthread_mutex_unlock(&mutex_io_stdin);
+
+                    break;
+
+                case IO_STDOUT:
+
+                    pthread_mutex_lock(&mutex_io_stdout);
+
+                    list_add(lista_io_stdout, nueva_io);
+
+                    pthread_mutex_unlock(&mutex_io_stdout);
+
+                    break;
+
+                case IO_SLEEP:
+
+                    pthread_mutex_lock(&mutex_io_sleep);
+
+                    list_add(lista_io_sleep, nueva_io);
+
+                    pthread_mutex_unlock(&mutex_io_sleep);
+
+                    break;
+            }
+
+            break;
+        }
+
+        case PROCESS_EXIT: {
+
+            int pid;
+
+            recv(socket_cliente, &pid, sizeof(int), MSG_WAITALL);
+
+            finalizar_proceso(pid);
+
+            liberar_cpu(socket_cliente);
+
+            break;
+        }
+
+        default:
+
+            log_warning(logger,"Operación desconocida");
+
+            break;
+        }
     }
 
+    return NULL;
 }
 
 void limpiar_recursos(t_config *config, t_log *logger){

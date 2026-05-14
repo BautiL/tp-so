@@ -8,6 +8,10 @@
 
 #include<commons/log.h>
 #include<commons/config.h>
+#include <stdbool.h>
+
+void inicializar_io_lists(void);
+
 typedef struct {
     int socket;
     t_log* logger;
@@ -23,9 +27,9 @@ extern t_list* lista_io_stdin;
 extern t_list* lista_io_stdout;
 extern t_list* lista_io_sleep;
 
-pthread_mutex_t mutex_io_stdin;
-pthread_mutex_t mutex_io_stdout;
-pthread_mutex_t mutex_io_sleep;
+extern pthread_mutex_t mutex_io_stdin;
+extern pthread_mutex_t mutex_io_stdout;
+extern pthread_mutex_t mutex_io_sleep;
 
 void conectarse_a_KernelMemory(t_config* config, t_log* logger);
 

@@ -5,28 +5,13 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include <commons/collections/list.h>
-
-typedef enum{
-    NEW,
-    READY,
-    EXEC,
-    EXIT,
-    BLOCK,
-    SUSP_BLOCK,
-    SUSP_READY
-} t_nombre_estado;
+#include "pcb.h"
 
 typedef struct estado
 {
-    t_nombre_estado estado;
+    estado_proceso estado;
     t_list* procesos;
 }t_estado;
-
-typedef struct pcb
-{
-    uint32_t pid;        
-    t_nombre_estado estadoActual;
-}t_pcb;
 
 extern t_estado *estado_new;
 extern t_estado *estado_ready;

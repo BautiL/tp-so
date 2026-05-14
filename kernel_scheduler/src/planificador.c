@@ -90,3 +90,15 @@ void iniciar_planificador() {
     pthread_create(&hilo, NULL, planificador_fifo, NULL);
     pthread_detach(hilo);
 }
+
+void finalizar_proceso(int pid) {
+
+    printf("Finalizando proceso %d\n", pid);
+
+}
+
+void liberar_cpu(int socket_cpu) {
+
+    printf("Liberando CPU %d\n", socket_cpu);
+
+}
