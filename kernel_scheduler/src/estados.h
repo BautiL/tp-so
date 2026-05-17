@@ -37,3 +37,9 @@ extern t_estado *estado_exit;
 void inicializar_Estados(void);
 
 #endif
+
+
+// Para manejar el estado bloqueado pienso lo siguiente, crear un nuevo hilo que haga lo sig 
+//While estado_block -> procesos != vacio ,  busco una io vacia el la lista de ios y mando a ejecutar a la io;
+//cuando io finalizo escucho en el hilo, y toco la lista de ios con un semaforo mutex para liberar la io.  
+// ALGO ASI PODRIA SER EL FLUJO
