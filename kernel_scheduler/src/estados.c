@@ -5,7 +5,7 @@ t_estado *estado_exec = NULL;
 t_estado *estado_block = NULL;
 t_estado *estado_exit = NULL;
 
-static t_estado* crear_estado(t_nombre_estado nombre) {
+static t_estado* crear_estado(estado_proceso nombre) {
     t_estado* estado = malloc(sizeof(t_estado));
     if (estado == NULL) {
         return NULL;
@@ -33,7 +33,7 @@ void destruir_estado(t_estado *estado) {
     free(estado);
 }
 
-static void mover_proceso(t_pcb* proceso, t_estado* cola_origen, t_estado* cola_destino, t_nombre_estado nuevo_estado) {
+static void mover_proceso(t_pcb* proceso, t_estado* cola_origen, t_estado* cola_destino, estado_proceso nuevo_estado) {
     if (proceso == NULL || cola_origen == NULL || cola_destino == NULL) {
         return;
     }
@@ -42,7 +42,7 @@ static void mover_proceso(t_pcb* proceso, t_estado* cola_origen, t_estado* cola_
         list_remove_element(cola_origen->procesos, proceso);
     }
 
-    proceso->estadoActual = nuevo_estado;
+    proceso->estado = nuevo_estado;
 
     if (cola_destino->procesos != NULL) {
         list_add(cola_destino->procesos, proceso);
