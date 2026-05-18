@@ -1,8 +1,10 @@
 #include <utils/hello.h>
 #include <utils/utils.h>
+#include "KernelMemory_conexion.h"
+#include "instruccionesCpu/instruccionesCpu.h"
+#include "logger/logger.h"
 
-t_log* logger;
-
+/*
 void devolver_handshake(int socket_cliente, t_log* logger) {
     op_code respuesta = HANDSHAKE_OK;
     
@@ -34,6 +36,7 @@ void atender_cliente_nuevo(void* arg) {
         case HANDSHAKE_CPU:
             log_info(logger, "Handshake recibido: CPU.");
             devolver_handshake(socket_cliente, logger);
+            atender_cpu(socket_cliente);
             break;
 
         case HANDSHAKE_SWAP:
@@ -79,13 +82,14 @@ void atender_conexiones_multihilo(int fd_servidor, t_log* logger) {
         }
     }
 }
-
+*/
 int main(int argc, char* argv[]) {
     saludar("kernel_memory");
 
     // 1. Inicialización
-    logger = log_create("kernel_memory.log", "MEMORY", 1, LOG_LEVEL_INFO);
-    t_config* config = config_create("../src/kernel_memory.config");
+    iniciar_logger();
+    //logger = log_create("kernel_memory.log", "MEMORY", 1, LOG_LEVEL_INFO);
+    t_config* config = config_create("src/kernel_memory.config");
 
     if (config == NULL) {
         log_error(logger, "Error al cargar configuración");
@@ -98,7 +102,7 @@ int main(int argc, char* argv[]) {
 
     // 3. Pasar el control a nuestra nueva abstracción
     // (El programa se va a quedar bloqueado adentro de esta función)
-    atender_conexiones_multihilo(fd_servidor, logger);
+    atender_conexiones_multihilo(fd_servidor);
 
     // 4. Limpieza (Si por algún motivo el loop se rompe y llega hasta acá)
     log_destroy(logger);
