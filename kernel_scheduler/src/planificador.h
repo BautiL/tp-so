@@ -1,12 +1,11 @@
 #ifndef PLANIFICADOR_H
 #define PLANIFICADOR_H
 
-#include <commons/collections/list.h>
 #include <commons/log.h>
 #include "pcb.h"
 
 // init
-void inicializar_planificador(t_log* logger);
+void inicializar_planificador(void);
 
 // proceso inicial
 void crear_proceso_inicial(char* path);
@@ -23,5 +22,7 @@ void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb);
 void finalizar_proceso(int pid);
 void liberar_cpu(int socket_cpu);
 
+//Gestion blockeados 
+void inicializarGestionDeBlockeados(void);
 
 #endif

@@ -5,6 +5,7 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include <commons/collections/list.h>
+#include <semaphore.h>
 #include "pcb.h"
 
 typedef struct estado
@@ -19,7 +20,44 @@ extern t_estado *estado_exec;
 extern t_estado *estado_block;
 extern t_estado *estado_exit;
 
-void inicializar_Estados(void);
+extern pthread_mutex_t mutex_new;
+extern pthread_mutex_t mutex_ready;
+extern pthread_mutex_t mutex_exec;
+extern pthread_mutex_t mutex_block;
+extern pthread_mutex_t mutex_exit;
+
+extern sem_t procesosBlockeados;
+extern sem_t procesosEnReady;
+
+void inicializar_Estados_y_Semaforos(void);
+
+void agregar_a_new(t_pcb *proceso);
+
+void agregar_a_ready(t_pcb *proceso);
+
+//NEW->READY
+void mover_new_a_ready(t_pcb* proceso);
+
+//READY->EXIT
+void mover_ready_a_exit(t_pcb* proceso);
+
+//READY->EXEC
+void mover_ready_a_exec(t_pcb* proceso);
+
+//EXEC->READY
+void mover_exec_a_ready(t_pcb* proceso);
+
+//EXEC->BLOCK
+void mover_exec_a_block(t_pcb* proceso);
+
+//EXEC->EXIT
+void mover_exec_a_exit(t_pcb* proceso);
+
+//BLOCK->READY
+void mover_block_a_ready(t_pcb* proceso);
+
+//BLOCK->EXIT
+void mover_block_a_exit(t_pcb* proceso);
 
 #endif
 

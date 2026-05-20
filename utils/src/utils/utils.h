@@ -11,7 +11,6 @@
 #include <sys/select.h>
 #include <pthread.h>
 #include <commons/config.h>
-
 typedef enum {
     HANDSHAKE_CPU = 1,
     HANDSHAKE_KERNEL_SCHEDULER = 2,
@@ -23,6 +22,10 @@ typedef enum {
 
     LECTURA_MEMORIA = 8,
     ESCRITURA_MEMORIA = 9,
+
+     //Para IO
+    EJECUTAR_IO = 10,
+    IO_FINALIZO = 11
 } op_code;
 typedef struct {
     uint32_t size; // Tamaño del contenido
@@ -38,7 +41,8 @@ typedef struct {
 typedef enum {
     IO_STDIN = 1,
     IO_STDOUT = 2,
-    IO_SLEEP = 3
+    IO_SLEEP = 3,
+    IO_NINGUNA=4
 } tipo_io;
 
 /**
