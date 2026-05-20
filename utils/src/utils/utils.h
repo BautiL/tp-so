@@ -95,6 +95,7 @@ void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio);
 // Especial para strings (porque manejan memoria dinámica)
 char* extraer_string_de_buffer(t_buffer* buffer);
 
+void eliminar_buffer(t_buffer* buffer);
 
 /**
  * @name cliente_Handshake
