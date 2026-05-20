@@ -4,6 +4,8 @@
 #include <commons/log.h>
 #include "pcb.h"
 
+t_pcb* crear_pcb(int pid, int prioridad);
+
 // init
 void inicializar_planificador(void);
 
@@ -23,6 +25,6 @@ void finalizar_proceso(int pid);
 void liberar_cpu(int socket_cpu);
 
 //Gestion blockeados 
-void inicializarGestionDeBlockeados(void);
+void inicializarGestionDeBlockeadosPorIO(void);
 
 #endif

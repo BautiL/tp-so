@@ -8,8 +8,7 @@
 #include<commons/config.h>
 #include <stdbool.h>
 #include<commons/collections/list.h>
-
-void inicializar_io_lists(void);
+#include "pcb.h"
 typedef struct {
     int socket;
 } t_args;
@@ -42,7 +41,7 @@ void *atender_cliente(void* socket_ptr);
 
 void limpiar_recursos(t_config *config);
 
-void inicializar_io_lists()
+void inicializar_io_lists();
 
 t_config* iniciar_config(char* path_config);
 

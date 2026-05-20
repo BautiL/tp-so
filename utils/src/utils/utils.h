@@ -25,7 +25,9 @@ typedef enum {
 
      //Para IO
     EJECUTAR_IO = 10,
-    IO_FINALIZO = 11
+    IO_FINALIZO = 11,
+
+    PROCESS_EXIT = 12,
 } op_code;
 typedef struct {
     uint32_t size; // Tamaño del contenido
@@ -94,6 +96,7 @@ void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio);
 // Especial para strings (porque manejan memoria dinámica)
 char* extraer_string_de_buffer(t_buffer* buffer);
 
+void eliminar_buffer(t_buffer* buffer);
 
 /**
  * @name cliente_Handshake

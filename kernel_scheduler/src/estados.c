@@ -1,4 +1,5 @@
 #include "estados.h"
+#include "logger.h"
 t_estado *estado_new = NULL;
 t_estado *estado_ready = NULL;
 t_estado *estado_exec = NULL;
@@ -60,6 +61,17 @@ static pthread_mutex_t* obtener_mutex_de_estado(estado_proceso estado){
     }
 }
 
+static char* estado_a_string(estado_proceso estado){
+    switch(estado){
+        case NEW: return "NEW";
+        case READY: return "READY";
+        case EXEC: return "EXEC";
+        case BLOCK: return "BLOCK";
+        case EXIT: return "EXIT";
+        default: return "DESCONOCIDO";
+    }
+}
+
 static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_destino) {
     if (proceso == NULL || cola_origen == NULL || cola_destino == NULL){
         return;
@@ -85,6 +97,8 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
     pthread_mutex_lock(mutex_destino);
     list_add(cola_destino->procesos,proceso);
     pthread_mutex_unlock(mutex_destino);
+
+        log_info(logger, "## (%d) Pasa del estado %s al estado %s",proceso->pid, estado_a_string(cola_origen->estado), estado_a_string(cola_destino->estado));
 }
 
 void inicializar_Estados_y_Semaforos(void) {
