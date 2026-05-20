@@ -141,16 +141,35 @@ static bool io_libre(void* ptr) {
     return actual->libre;
 }
 
-void* gestionarBlockeados(void* arg){
+static t_pcb* obtener_siguiente_bloqueado_io(void) {
+    t_pcb* pcb = NULL;
+
+    pthread_mutex_lock(&mutex_block);
+    for (int i = 0; i < list_size(estado_block->procesos); i++) {
+        t_pcb* candidato = list_get(estado_block->procesos, i);
+        if (candidato != NULL && candidato->tipo != IO_NINGUNA) {
+            pcb = list_remove(estado_block->procesos, i);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_block);
+
+    return pcb;
+}
+
+void* gestionarBlockeadosPorIO(void* arg){
 (void)arg;
 
     while(1){
         sem_wait(&procesosBlockeados);
 
-        //remueve el pcb de la lista
-        pthread_mutex_lock(&mutex_block);
-        t_pcb* pcb = list_remove(estado_block->procesos,0);
-        pthread_mutex_unlock(&mutex_block);
+        //remueve el pcb de la lista si tiene alguna io 
+        t_pcb* pcb = obtener_siguiente_bloqueado_io();
+        if (pcb == NULL) {
+            sem_post(&procesosBlockeados);
+            usleep(10000);
+            continue;
+        }
         
         //Buscar el tipo de io que necesita el pcb
         tipo_io tipo = pcb->tipo;
@@ -207,9 +226,9 @@ void* gestionarBlockeados(void* arg){
     }
 }
 
-void inicializarGestionDeBlockeados() {
+void inicializarGestionDeBlockeadosPorIO() {
     pthread_t hilo;
-    pthread_create(&hilo, NULL, gestionarBlockeados, NULL);
+    pthread_create(&hilo, NULL, gestionarBlockeadosPorIO, NULL);
     pthread_detach(hilo);
 }
 
