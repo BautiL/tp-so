@@ -28,6 +28,7 @@ extern pthread_mutex_t mutex_exit;
 
 extern sem_t procesosBlockeados;
 extern sem_t procesosEnReady;
+extern sem_t procesosEnNew;
 
 void inicializar_Estados_y_Semaforos(void);
 
@@ -58,6 +59,10 @@ void mover_block_a_ready(t_pcb* proceso);
 
 //BLOCK->EXIT
 void mover_block_a_exit(t_pcb* proceso);
+
+void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen);
+
+void mover_todos_a_exit(t_estado* estado)
 
 #endif
 

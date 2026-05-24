@@ -1,7 +1,7 @@
 #include "Kernel_Conexion.h"
 #include "planificador.h"
 #include "estados.h"
-#include "logger.h"
+#include "globals.h"
 
 int fd_servidor_kernel = -1;
 int fd_cliente_kernel_Memory = -1;
@@ -63,7 +63,33 @@ void conectarse_a_KernelMemory(t_config* config){
         limpiar_recursos(config);
         exit(EXIT_FAILURE);
     }
+    
+    pthread_t hilo_memory;
+    pthread_create(&hilo_memory,NULL,escuchar_kernel_memory,NULL);
+    pthread_detach(hilo_memory);    
 }
+
+void* escuchar_kernel_memory(void* arg){
+    (void)arg;
+    while(1){
+        op_code cod_op;
+        if(recv(fd_cliente_kernel_Memory,&cod_op,sizeof(op_code),MSG_WAITALL) <= 0){
+            log_error(logger,"Kernel Memory desconectado");
+            break;
+        }
+        switch(cod_op){
+            case MEMORIA_CORRUPTA:
+                bsod_activado = true;
+                manejar_bsod();
+                break;
+            default:
+                log_warning(logger,"Operacion desconocida de Memory");
+                break;
+        }
+    }
+    return NULL;
+}
+
 // ===================== Servidor del Kernel =====================
 void iniciar_servidor_Kernel(t_config* config){
     //Busco ip y puerto de escucha
@@ -201,6 +227,10 @@ void *atender_cliente(void* args){
     free(args);
 
     while(1){
+        if (bsod_activado)
+        {
+            break;
+        }
         op_code cod_op;
 
         if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){

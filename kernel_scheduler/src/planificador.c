@@ -1,12 +1,72 @@
 #include "planificador.h"
 #include "estados.h"
 #include "Kernel_Conexion.h"
-#include "logger.h"
+#include "globals.h"
 #include <commons/collections/list.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <pthread.h>
 
+int pid_counter = 1;
+
+t_pcb* crear_pcb(int pid, int prioridad){
+    t_pcb* pcb = malloc(sizeof(t_pcb));
+    pcb->pid = pid;
+    pcb->prioridad = prioridad;
+    pcb->prioridad_original = prioridad;
+    pcb->cantidad_de_Bytes = 0;
+    pcb->milisegundos = 0;
+    pcb->cadena_Bytes = NULL;
+    pcb->tipo = IO_NINGUNA;
+    pcb->estado = NEW;
+    agregar_a_new(pcb);
+    return pcb;
+}
+
+//=================PLANIFICADOR LARGO PLAZO=========================
+void* planificador_largo_plazo(void* arg){
+    (void)arg;
+    while(1){
+        sem_wait(&procesosEnNew);
+        if (bsod_activado)
+        {
+            break;
+        }
+        pthread_mutex_lock(&mutex_new);
+        t_pcb* pcb = list_get(estado_new->procesos,0);
+        pthread_mutex_unlock(&mutex_new);
+        mover_new_a_ready(pcb);
+    }
+    return NULL;
+}
+
+void manejar_bsod(){
+    log_error(logger, "BSOD: SE DETECTO CORRUPCION DE MEMORIA");
+
+    mover_todos_a_exit(estado_new);
+    mover_todos_a_exit(estado_ready);
+    mover_todos_a_exit(estado_exec);
+    mover_todos_a_exit(estado_block);
+
+    pthread_mutex_lock(&mutex_pcb_en_io_list);
+
+    while(!list_is_empty(lista_de_pcbs_en_io)){
+        t_pcb* pcb =list_remove(lista_de_pcbs_en_io,0);
+        mover_a_exit_desde_estado(pcb, pcb->estado);
+    }
+    pthread_mutex_unlock(&mutex_pcb_en_io_list);
+
+    exit(EXIT_FAILURE);
+}
+
+void inicializarPlanificadorLargoPlazo() {
+    pthread_t hiloPlanificador;
+    pthread_create(&hiloPlanificador, NULL, planificador_largo_plazo, NULL);
+    pthread_detach(hiloPlanificador);
+}
+
+
+/*
 // ================= VARIABLES GLOBALES =================
 
 t_list* cola_ready;
@@ -96,6 +156,8 @@ void iniciar_planificador() {
     pthread_detach(hilo);
 }
 
+*/
+
 //======================GESTION DE ESTADO BLOQUEADO==========================
 static t_list* obtener_lista_io(tipo_io tipo) {
     switch (tipo) {
@@ -162,7 +224,9 @@ void* gestionarBlockeadosPorIO(void* arg){
 
     while(1){
         sem_wait(&procesosBlockeados);
-
+        if(bsod_activado){
+            break;
+        }
         //remueve el pcb de la lista si tiene alguna io 
         t_pcb* pcb = obtener_siguiente_bloqueado_io();
         if (pcb == NULL) {

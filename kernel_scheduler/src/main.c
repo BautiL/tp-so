@@ -1,9 +1,10 @@
 #include <utils/hello.h>
 #include "Kernel_Conexion.h"
 #include "planificador.h"
-#include "logger.h"
+#include "globals.h"
 
 t_log* logger = NULL;
+bool bsod_activado = false;
 
 int main(int argc, char* argv[]) {
     saludar("kernel_scheduler");    
