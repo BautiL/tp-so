@@ -314,10 +314,8 @@ void *atender_cliente(void* args){
     free(args);
 
     while(1){
-        if (bsod_activado)
-        {
-            break;
-        }
+        if (bsod_activado){break;}
+
         op_code cod_op;
 
         if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
@@ -328,7 +326,6 @@ void *atender_cliente(void* args){
 
         switch (cod_op)
         {
-
             case HANDSHAKE_CPU:{
                 handle_handshake_cpu(socket_cliente);
                 break;
