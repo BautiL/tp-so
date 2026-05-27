@@ -233,52 +233,12 @@ static void manejar_fin_io(t_pcb *pcb, int socket_cliente,t_buffer* buffer){
 }
 
 // ===================== Atencion de clientes =====================
-void *atender_cliente(void* args){
-    t_args* data = (t_args*) args;
 
-    int socket_cliente = data->socket;
-
-    free(args);
-
-    while(1){
-        if (bsod_activado)
-        {
-            break;
-        }
-        op_code cod_op;
-
-        if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
-            log_warning(logger, "Un modulo se desconectó.");
-            //Eliminar de la lista de io si se desconecta una io. TODO
-            break;
-        }
-
-        int handshakeOk = 1;
-        int handshakeIo = HANDSHAKE_OK;
-
-        switch (cod_op)
-        {
-
-        case HANDSHAKE_CPU:
-            log_info(logger, "## CPU %d Conectada", socket_cliente);
-
-            send(socket_cliente, &handshakeOk, sizeof(int),0);
-            t_cpu* cpu = malloc(sizeof(t_cpu));
-
-            cpu->socket = socket_cliente;
-            cpu->libre = true;
-            cpu->pid_ejecutando = -1;
-
-            pthread_mutex_lock(&mutex_cpus);
-            list_add(lista_cpus,cpu);
-            pthread_mutex_unlock(&mutex_cpus);
-            sem_post(&cpus_libres); 
-        
-            break;
-
-        case HANDSHAKE_IO: {
+//Handlers para mejorar la funcion atender cliente
+static void handle_handshake_io(int socket_cliente){
+            int handshakeIo = HANDSHAKE_OK;
             log_info(logger,"## IO Conectada");
-            
+        
             send(socket_cliente, &handshakeIo, sizeof(int),0);
             
             tipo_io tipo;
@@ -309,11 +269,10 @@ void *atender_cliente(void* args){
                     sem_post(&sem_io_sleep_disponible);
                     break;
             }
+}
 
-            break;
-        }
-        case IO_FINALIZO:{
-            t_buffer* buffer = recibir_buffer(socket_cliente);
+static void handle_fin_io(int socket_cliente){
+    t_buffer* buffer = recibir_buffer(socket_cliente);
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
             
@@ -328,20 +287,67 @@ void *atender_cliente(void* args){
             }
             manejar_fin_io(pcb, socket_cliente, buffer);
             eliminar_buffer(buffer);
+}
+
+static void handle_handshake_cpu(int socket_cliente){
+    int handshakeCpu = 1;
+    log_info(logger, "## CPU %d Conectada", socket_cliente);
+
+            send(socket_cliente, &handshakeCpu, sizeof(int),0);
+            t_cpu* cpu = malloc(sizeof(t_cpu));
+
+            cpu->socket = socket_cliente;
+            cpu->libre = true;
+            cpu->pid_ejecutando = -1;
+
+            pthread_mutex_lock(&mutex_cpus);
+            list_add(lista_cpus,cpu);
+            pthread_mutex_unlock(&mutex_cpus);
+            sem_post(&cpus_libres); 
+}
+
+
+void *atender_cliente(void* args){
+    
+    t_args* data = (t_args*) args;
+    int socket_cliente = data->socket;
+    free(args);
+
+    while(1){
+        if (bsod_activado)
+        {
             break;
         }
-        case PROCESS_EXIT: {
-            int pid;
+        op_code cod_op;
 
-            recv(socket_cliente, &pid, sizeof(int), MSG_WAITALL);
-
-            finalizar_proceso(pid);
-
-            liberar_cpu(socket_cliente);
-
+        if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
+            log_warning(logger, "Un modulo se desconectó.");
+            //Eliminar de la lista de io si se desconecta una io. TODO
             break;
         }
-        
+
+        switch (cod_op)
+        {
+
+            case HANDSHAKE_CPU:{
+                handle_handshake_cpu(socket_cliente);
+                break;
+            }
+            case HANDSHAKE_IO: {
+                handle_handshake_io(socket_cliente);
+                break;
+            }
+            case IO_FINALIZO:{
+                handle_fin_io(socket_cliente);
+                break;
+            }
+            case PROCESS_EXIT: {
+                int pid;
+                recv(socket_cliente, &pid, sizeof(int), MSG_WAITALL);
+                finalizar_proceso(pid);
+                liberar_cpu(socket_cliente);
+                break;
+            }
         default:
             log_warning(logger,"Operación desconocida");
             break;
