@@ -12,6 +12,13 @@ typedef enum {
     SUSP_READY,
     EXIT
 } estado_proceso;
+
+typedef enum{
+    NO_BLOCK = 0,
+    BLOCK_ESPERANDO_IO = 1,
+    BLOCK_EJECUTANDO_IO = 2
+} t_estado_block;
+
 typedef struct {
     int pid;
     int prioridad;
@@ -20,7 +27,8 @@ typedef struct {
     int cantidad_de_Bytes; //paara stddout
     int milisegundos;//para sleep
     char* cadena_Bytes; //para stdout
-    tipo_io tipo;//agregar en cpu, a la par de los atributos (Ejemplo, si cpu agrega milisegundos, tipo_io debe ser SLEEP))
+    tipo_io tipo_de_io;//agregar en cpu, a la par de los atributos (Ejemplo, si cpu agrega milisegundos, tipo_io debe ser SLEEP))
+    t_estado_block estado_de_bloqueo;
 
     estado_proceso estado;
 } t_pcb;

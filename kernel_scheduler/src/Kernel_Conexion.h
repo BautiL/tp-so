@@ -17,13 +17,21 @@ typedef struct {
     tipo_io tipo;
     bool libre;
 } t_io;
+typedef struct{
+    int socket;
+    bool libre;
+    int pid_ejecutando;
+} t_cpu;
 
+//listas de cpus
+extern t_list* lista_cpus;
+extern pthread_mutex_t mutex_cpus;
+extern sem_t cpus_libres;
+
+//listas de io
 extern t_list* lista_io_stdin;
 extern t_list* lista_io_stdout;
 extern t_list* lista_io_sleep;
-
-extern t_list* lista_de_pcbs_en_io;
-extern pthread_mutex_t mutex_pcb_en_io_list;
 
 extern pthread_mutex_t mutex_io_stdin;
 extern pthread_mutex_t mutex_io_stdout;
@@ -41,7 +49,7 @@ void *atender_cliente(void* socket_ptr);
 
 void limpiar_recursos(t_config *config);
 
-void inicializar_io_lists();
+void inicializar_io_y_cpu_lists();
 
 t_config* iniciar_config(char* path_config);
 

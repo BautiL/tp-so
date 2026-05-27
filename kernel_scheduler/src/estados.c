@@ -149,12 +149,10 @@ void mover_new_a_ready(t_pcb* proceso) {
 }
 
 void mover_ready_a_exit(t_pcb* proceso) {
-    sem_wait(&procesosEnReady);
     mover_proceso(proceso, estado_ready, estado_exit);
 }
 
 void mover_ready_a_exec(t_pcb* proceso) {
-    sem_wait(&procesosEnReady);
     mover_proceso(proceso, estado_ready, estado_exec);
 }
 
@@ -173,13 +171,11 @@ void mover_exec_a_exit(t_pcb* proceso) {
 }
 
 void mover_block_a_ready(t_pcb* proceso) {
-    sem_wait(&procesosBlockeados);
     mover_proceso(proceso, estado_block, estado_ready);
     sem_post(&procesosEnReady);
 }
 
 void mover_block_a_exit(t_pcb* proceso) {
-    sem_wait(&procesosBlockeados);
     mover_proceso(proceso, estado_block, estado_exit);
 }
 

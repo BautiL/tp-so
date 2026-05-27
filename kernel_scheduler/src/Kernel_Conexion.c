@@ -11,10 +11,6 @@ t_list* lista_io_stdin;
 t_list* lista_io_stdout;
 t_list* lista_io_sleep;
 
-//Lista para los pcb que no estan bloqueados ni en ready pero estan ejecutando en io
-pthread_mutex_t mutex_pcb_en_io_list = PTHREAD_MUTEX_INITIALIZER;
-t_list* lista_de_pcbs_en_io;
-
 //Semaforos para las listas de io
 pthread_mutex_t mutex_io_stdin = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_io_stdout = PTHREAD_MUTEX_INITIALIZER;
@@ -25,17 +21,22 @@ sem_t sem_io_stdin_disponible;
 sem_t sem_io_stdout_disponible;
 sem_t sem_io_sleep_disponible;
 
+t_list* lista_cpus;
+pthread_mutex_t mutex_cpus = PTHREAD_MUTEX_INITIALIZER;
+sem_t cpus_libres;
+
 // ===================== Inicializacion de semaforos y listas de IO =====================
-void inicializar_io_lists(){
+void inicializar_io_y_cpu_lists(){
 
     lista_io_stdin = list_create();
     lista_io_stdout = list_create();
     lista_io_sleep = list_create();
-    lista_de_pcbs_en_io = list_create();
+    lista_cpus = list_create();
 
     sem_init(&sem_io_stdin_disponible, 0, 0);
     sem_init(&sem_io_stdout_disponible, 0, 0);
     sem_init(&sem_io_sleep_disponible, 0, 0);
+    sem_init(&cpus_libres, 0, 0);
 }
 // ===================== Conexion con Kernel Memory =====================
 void conectarse_a_KernelMemory(t_config* config){
@@ -124,31 +125,52 @@ void iniciar_servidor_Kernel(t_config* config){
     }
 }
 // ===================== Helpers internos =====================
-static t_pcb* buscar_y_remover_pcb_por_pid(int pidBuscado){
-    for (int i = 0; i < list_size(lista_de_pcbs_en_io) ; i++)
-    {
-        t_pcb* pcb = list_get(lista_de_pcbs_en_io, i);
+static t_pcb* buscar_pcb_block_por_pid(int pid){
+    t_pcb* pcb = NULL;
+    pthread_mutex_lock(&mutex_block);
+    for(int i = 0; i < list_size(estado_block->procesos); i++){
+        t_pcb* actual =list_get(estado_block->procesos,i);
 
-        if ((pcb->pid) == pidBuscado)
-        {
-            return list_remove(lista_de_pcbs_en_io, i);
+        if(actual == NULL){
+            continue;
         }
-        
+        if(actual->pid == pid){
+            pcb = actual;
+            break;
+        }
     }
-   return NULL; 
+    pthread_mutex_unlock(&mutex_block);
+    return pcb;
 }
 
 static t_io* buscar_io_por_socket(t_list* listaIO, int socket_io){
     for(int i= 0 ; i < list_size(listaIO); i++){
         t_io* io = list_get(listaIO, i);
 
-        if (io->socket == socket_io)
+        if (io != NULL && io->socket == socket_io)
         {
             return io;
         }
-
     }
     return NULL;
+}
+
+static void liberar_io(tipo_io tipo,int socket_io){
+
+    pthread_mutex_t* mutex = obtener_mutex_io(tipo);
+    t_list* lista_io = obtener_lista_io(tipo);
+    sem_t* sem_io = obtener_sem_io(tipo);
+
+    pthread_mutex_lock(mutex);
+
+    t_io* io =  obtener_io_por_socket(lista_io,socket_io);
+    
+    if(io != NULL){
+        io->libre = true;
+    }
+
+    pthread_mutex_unlock(mutex);
+    sem_post(sem_io);
 }
 
 static void limpiarPcb(t_pcb *pcb){
@@ -156,66 +178,58 @@ static void limpiarPcb(t_pcb *pcb){
     pcb->cadena_Bytes= NULL;
     pcb->cantidad_de_Bytes = 0;
     pcb->milisegundos = 0;
-    pcb->tipo = IO_NINGUNA; 
+    pcb->tipo_de_io = IO_NINGUNA;
+    pcb->estado_de_bloqueo = NO_BLOCK;
+}
+
+static void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
+    switch(pcb->tipo_de_io){
+        case IO_STDIN: {
+            int cantidadDeBytes;
+            extraer_de_buffer(buffer,&cantidadDeBytes,sizeof(int));
+
+            char* bytes =malloc(cantidadDeBytes);
+            extraer_de_buffer(buffer,bytes,cantidadDeBytes);
+
+            /*
+                mandar a memoria
+            */
+
+            free(bytes);
+
+            break;
+        }
+        case IO_SLEEP:
+            break;
+        case IO_STDOUT:
+            break;
+        case IO_NINGUNA:
+            break;
+    }
+}
+
+static void finalizar_io_pcb(t_pcb* pcb){
+
+    limpiarPcb(pcb);
+
+    mover_block_a_ready(pcb);
+    
+    /*
+        futuro:
+
+        if(pcb->suspendido){
+            mover_block_a_suspend_ready(pcb);
+        }
+    */
 }
 
 static void manejar_fin_io(t_pcb *pcb, int socket_cliente,t_buffer* buffer){
-    t_io* io;
-    switch (pcb->tipo)
-    {
-    case IO_SLEEP:
-        
-        //Libero la io
-        pthread_mutex_lock(&mutex_io_sleep);
-        io=buscar_io_por_socket(lista_io_sleep, socket_cliente);
-        io->libre = true;
-        pthread_mutex_unlock(&mutex_io_sleep);
-        sem_post(&sem_io_sleep_disponible);
-        
-        //Limpio el pcb y lo mando a ready
-        limpiarPcb(pcb);
-        agregar_a_ready(pcb);
-        break;
-    case IO_STDIN:
-        
-        //Libero la io
-        pthread_mutex_lock(&mutex_io_stdin);
-        io=buscar_io_por_socket(lista_io_stdin, socket_cliente);
-        io->libre = true;
-        pthread_mutex_unlock(&mutex_io_stdin);
-        sem_post(&sem_io_stdin_disponible);
-        
-        //Manejo el stdin
-        int cantidadDeBytes;
-        extraer_de_buffer(buffer, &cantidadDeBytes, sizeof(int));
-        char* bytes = malloc(cantidadDeBytes);
-        extraer_de_buffer(buffer, bytes, cantidadDeBytes);
-        /*
+    
+    liberar_io(pcb->tipo_de_io, socket_cliente);
 
-            
-            Aca deberia de mandar a kernel Memory lo que necesite para guardar en memoria la cadena;
+    procesar_respuesta_io(pcb, buffer);
 
-
-        */
-        free(bytes);
-        //Limpio el pcb y lo mando a ready
-        limpiarPcb(pcb);
-        agregar_a_ready(pcb);
-        break;
-    case IO_STDOUT:
-        
-        //Libero la io
-        pthread_mutex_lock(&mutex_io_stdout);
-        io=buscar_io_por_socket(lista_io_stdout, socket_cliente);
-        io->libre = true;
-        pthread_mutex_unlock(&mutex_io_stdout);
-        sem_post(&sem_io_stdout_disponible);
-        
-        //Limpio el pcb y lo mando a ready
-        limpiarPcb(pcb);
-        agregar_a_ready(pcb);
-        break;
-    }
+    finalizar_io_pcb(pcb);
 }
 
 // ===================== Atencion de clientes =====================
@@ -249,9 +263,17 @@ void *atender_cliente(void* args){
             log_info(logger, "## CPU %d Conectada", socket_cliente);
 
             send(socket_cliente, &handshakeOk, sizeof(int),0);
+            t_cpu* cpu = malloc(sizeof(t_cpu));
 
-            agregar_cpu(socket_cliente);
-            
+            cpu->socket = socket_cliente;
+            cpu->libre = true;
+            cpu->pid_ejecutando = -1;
+
+            pthread_mutex_lock(&mutex_cpus);
+            list_add(lista_cpus,cpu);
+            pthread_mutex_unlock(&mutex_cpus);
+            sem_post(&cpus_libres); 
+        
             break;
 
         case HANDSHAKE_IO: {
@@ -295,11 +317,8 @@ void *atender_cliente(void* args){
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
             
-            //Buscar el pcb, que esta guardado en la lista de pcb en io
-            t_pcb* pcb;
-            pthread_mutex_lock(&mutex_pcb_en_io_list);
-            pcb = buscar_y_remover_pcb_por_pid(pid);
-            pthread_mutex_unlock(&mutex_pcb_en_io_list);
+            //Buscar el pcb bloqueado
+            t_pcb* pcb = buscar_pcb_block_por_pid(pid);
 
             if (pcb == NULL)
             {

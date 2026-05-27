@@ -62,7 +62,7 @@ void mover_block_a_exit(t_pcb* proceso);
 
 void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen);
 
-void mover_todos_a_exit(t_estado* estado)
+void mover_todos_a_exit(t_estado* estado);
 
 #endif
 
