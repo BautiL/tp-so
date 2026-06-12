@@ -1,0 +1,386 @@
+#include "planificador.h"
+#include "estados.h"
+#include "Kernel_Conexion.h"
+#include "globals.h"
+#include <commons/collections/list.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <pthread.h>
+
+int pid_counter = 1;
+
+t_pcb* crear_pcb(int pid, int prioridad){
+    t_pcb* pcb = malloc(sizeof(t_pcb));
+    pcb->pid = pid;
+    pcb->prioridad = prioridad;
+    pcb->prioridad_original = prioridad;
+    pcb->cantidad_de_Bytes = 0;
+    pcb->milisegundos = 0;
+    pcb->cadena_Bytes = NULL;
+    pcb->tipo_de_io = IO_NINGUNA;
+    pcb->estado_de_bloqueo = NO_BLOCK;
+    pcb->estado = NEW;
+    agregar_a_new(pcb);
+    return pcb;
+}
+
+void crear_proceso_inicial(char* path) {
+    t_pcb* pcb = crear_pcb(0, 0);
+
+    log_info(logger, "## (0) Se crea el proceso - Estado: NEW");
+}
+
+//=================PLANIFICADOR LARGO PLAZO=========================
+void* planificador_largo_plazo(void* arg){
+    (void)arg;
+    while(1){
+        sem_wait(&procesosEnNew);
+        if (bsod_activado)
+        {
+            break;
+        }
+        pthread_mutex_lock(&mutex_new);
+        t_pcb* pcb = list_get(estado_new->procesos,0);
+        pthread_mutex_unlock(&mutex_new);
+        mover_new_a_ready(pcb);
+    }
+    return NULL;
+}
+
+void manejar_bsod(){
+    log_error(logger, "BSOD: SE DETECTO CORRUPCION DE MEMORIA");
+
+    mover_todos_a_exit(estado_new);
+    mover_todos_a_exit(estado_ready);
+    mover_todos_a_exit(estado_exec);
+    mover_todos_a_exit(estado_block);
+
+    exit(EXIT_FAILURE);
+}
+
+void inicializarPlanificadorLargoPlazo() {
+    pthread_t hiloPlanificador;
+    pthread_create(&hiloPlanificador, NULL, planificador_largo_plazo, NULL);
+    pthread_detach(hiloPlanificador);
+}
+
+//==============Planificador mediano plazo===============
+
+//==============Planificador corto plazo=================
+typedef struct {
+    t_cpu* cpu;
+    int pid;
+} t_quantum_args;
+
+static bool cpu_esta_libre(void* ptr){
+    t_cpu* cpu = ptr;
+    return cpu->libre;
+}
+
+static t_cpu* obtener_cpu_libre(){
+    t_cpu* cpu = NULL;
+
+    pthread_mutex_lock(&mutex_cpus);
+
+    cpu = list_find(lista_cpus, cpu_esta_libre);
+
+    if(cpu != NULL){
+        cpu->libre = false;
+    }
+
+    pthread_mutex_unlock(&mutex_cpus);
+
+    return cpu;
+}
+
+static t_pcb* seleccionar_fifo(void){
+
+    t_pcb* pcb = NULL;
+
+    pthread_mutex_lock(&mutex_ready);
+
+    if(!list_is_empty(estado_ready->procesos)){
+        pcb = list_get(estado_ready->procesos,0);
+    }
+
+    pthread_mutex_unlock(&mutex_ready);
+
+    return pcb;
+}
+
+static t_pcb* seleccionar_rr(void) {
+    // RR reutiliza FIFO; el cambio real esta en el post-dispatch.
+    return seleccionar_fifo();
+}
+
+static t_pcb* seleccionar_multinivel(void) {
+    // Placeholder minimo para el futuro: hoy reutiliza FIFO.
+    return seleccionar_fifo();
+}
+
+t_pcb* seleccionar_siguiente_proceso(void) {
+    switch (algoritmo_actual) {
+    case FIFO:
+        return seleccionar_fifo();
+    case RR:
+        return seleccionar_rr();
+    case MULTINIVEL:
+        return seleccionar_multinivel();
+    default:
+        return seleccionar_fifo();
+    }
+}
+
+// ================= ENVIO =================
+void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
+    t_paquete* paquete = crear_paquete(EJECUTAR_PROCESO);
+    agregar_a_paquete(paquete, &pcb->pid, sizeof(int));
+    enviar_paquete(paquete, cpu_socket);
+    eliminar_paquete(paquete);
+
+    log_info(logger, "## (%d) Enviado a CPU %d", pcb->pid, cpu_socket);
+}
+
+static void enviar_interrupcion_fin_cuanto(t_cpu* cpu, int pid) {
+    t_paquete* paquete = crear_paquete(FIN_DE_QUANTUM);
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    enviar_paquete(paquete, cpu->socket);
+    eliminar_paquete(paquete);
+}
+
+static void* temporizador_rr(void* arg) {
+    t_quantum_args* data = arg;
+
+    if (quantum > 0) {
+        usleep(quantum * 1000);
+    }
+
+    if (data->cpu->pid_ejecutando == data->pid) {
+        enviar_interrupcion_fin_cuanto(data->cpu, data->pid);
+    }
+
+    free(data);
+    return NULL;
+}
+
+void iniciar_quantum(t_cpu* cpu, int pid) {
+    if (cpu == NULL || quantum <= 0) {
+        return;
+    }
+
+    t_quantum_args* data = malloc(sizeof(t_quantum_args));
+    if (data == NULL) {
+        return;
+    }
+
+    data->cpu = cpu;
+    data->pid = pid;
+
+    pthread_t hilo_quantum;
+    pthread_create(&hilo_quantum, NULL, temporizador_rr, data);
+    pthread_detach(hilo_quantum);
+}
+
+void* planificador_corto_plazo(void* arg){
+    (void)arg;
+
+    while(1){
+
+        sem_wait(&procesosEnReady);
+
+        if(bsod_activado){
+            break;
+        }
+
+        sem_wait(&cpus_libres);
+
+        if(bsod_activado){
+            break;
+        }
+
+        t_pcb* pcb = seleccionar_siguiente_proceso();
+
+        if(pcb == NULL){
+            sem_post(&cpus_libres);
+            continue;
+        }
+
+        t_cpu* cpu = obtener_cpu_libre();
+
+        if(cpu == NULL){
+            sem_post(&cpus_libres);
+            continue;
+        }
+
+        mover_ready_a_exec(pcb);
+
+        cpu->pcb_ejecutando = pcb->pid;
+
+        enviar_proceso_a_cpu(cpu->socket,pcb);
+
+        if(algoritmo_actual == RR){
+            iniciar_quantum(cpu, pcb->pid);
+        }
+    }
+
+    return NULL;
+}
+
+void inicializarPlanificadorCortoPlazo() {
+    pthread_t hiloPlanificador;
+    pthread_create(&hiloPlanificador, NULL, planificador_corto_plazo, NULL);
+    pthread_detach(hiloPlanificador);
+}
+
+//======================GESTION DE ESTADO BLOQUEADO==========================
+t_list* obtener_lista_io(tipo_io tipo) {
+    switch (tipo) {
+    case IO_STDIN:
+        return lista_io_stdin;
+    case IO_STDOUT:
+        return lista_io_stdout;
+    case IO_SLEEP:
+        return lista_io_sleep;
+    default:
+        return NULL;
+    }
+}
+
+pthread_mutex_t* obtener_mutex_io(tipo_io tipo) {
+    switch (tipo) {
+    case IO_STDIN:
+        return &mutex_io_stdin;
+    case IO_STDOUT:
+        return &mutex_io_stdout;
+    case IO_SLEEP:
+        return &mutex_io_sleep;
+    default:
+        return NULL;
+    }
+}
+
+sem_t* obtener_sem_io(tipo_io tipo) {
+    switch (tipo) {
+    case IO_STDIN:
+        return &sem_io_stdin_disponible;
+    case IO_STDOUT:
+        return &sem_io_stdout_disponible;
+    case IO_SLEEP:
+        return &sem_io_sleep_disponible;
+    default:
+        return NULL;
+    }
+}
+
+static bool io_libre(void* ptr) {
+    t_io* actual = ptr;
+    return actual->libre;
+}
+
+static t_pcb* obtener_siguiente_bloqueado_por_tipo_io(tipo_io tipo){
+    t_pcb* pcb = NULL;
+    pthread_mutex_lock(&mutex_block);
+    for(int i = 0; i < list_size(estado_block->procesos); i++){
+        t_pcb* candidato = list_get(estado_block->procesos,i);
+        
+        if(candidato == NULL || candidato->tipo_de_io != tipo || candidato->estado_de_bloqueo != BLOCK_ESPERANDO_IO ){
+            continue;
+        }
+
+        pcb = candidato;
+        pcb->estado_de_bloqueo = BLOCK_EJECUTANDO_IO;
+        break;
+    }
+    pthread_mutex_unlock(&mutex_block);
+    return pcb;
+}
+
+void* gestionar_io(void* arg){
+    
+    tipo_io tipo = *((tipo_io*)arg);
+    sem_t* sem_io = obtener_sem_io(tipo);
+    pthread_mutex_t* mutex_io = obtener_mutex_io(tipo);
+    t_list* lista_io = obtener_lista_io(tipo);
+
+    while(1){
+        if(bsod_activado){
+            break;
+        }
+        
+        sem_wait(&procesosBlockeados);
+
+        t_pcb* pcb = obtener_siguiente_bloqueado_por_tipo_io(tipo);
+        
+        if(pcb == NULL){
+            sem_post(&procesosBlockeados);
+            usleep(10000);
+            continue;
+        }
+
+        sem_wait(sem_io);
+
+        pthread_mutex_lock(mutex_io);
+        t_io* io = list_find(lista_io,io_libre);
+        io->libre = false;
+        pthread_mutex_unlock(mutex_io);
+
+           t_paquete* a_enviar =  crear_paquete(EJECUTAR_IO);
+        agregar_a_paquete(a_enviar, &(pcb->pid), sizeof(int));
+        switch (tipo)
+        {
+        case IO_SLEEP:
+            agregar_a_paquete(a_enviar, &(pcb->milisegundos), sizeof(int));
+            enviar_paquete(a_enviar,io->socket);
+            eliminar_paquete(a_enviar);
+            break;
+        case IO_STDIN:
+            agregar_a_paquete(a_enviar, &(pcb->cantidad_de_Bytes), sizeof(int));
+            enviar_paquete(a_enviar, io->socket);
+            eliminar_paquete(a_enviar);
+            break;
+        case IO_STDOUT:
+            int size= strlen(pcb->cadena_Bytes)+1;
+            agregar_a_paquete(a_enviar, &size, sizeof(int));
+            agregar_a_paquete(a_enviar, pcb->cadena_Bytes, size);
+            enviar_paquete(a_enviar, io->socket);
+            eliminar_paquete(a_enviar);
+            break;
+        default:
+            break;
+        }
+    }
+    return NULL;
+}
+
+void inicializarGestionDeBlockeadosPorIO(){
+
+    pthread_t hilo_sleep;
+    pthread_t hilo_stdin;
+    pthread_t hilo_stdout;
+
+    static tipo_io sleep_tipo = IO_SLEEP;
+    static tipo_io stdin_tipo = IO_STDIN;
+    static tipo_io stdout_tipo = IO_STDOUT;
+
+    pthread_create(&hilo_sleep,NULL,gestionar_io,&sleep_tipo);
+
+    pthread_create(&hilo_stdin,NULL,gestionar_io,&stdin_tipo);
+
+    pthread_create(&hilo_stdout,NULL,gestionar_io,&stdout_tipo);
+
+    pthread_detach(hilo_sleep);
+    pthread_detach(hilo_stdin);
+    pthread_detach(hilo_stdout);
+}
+
+void finalizar_proceso(int pid) {
+
+    printf("Finalizando proceso %d\n", pid);
+
+}
+
+void liberar_cpu(int socket_cpu) {
+
+    printf("Liberando CPU %d\n", socket_cpu);
+
+}

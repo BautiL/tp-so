@@ -1,18 +1,59 @@
 #include "Kernel_Conexion.h"
+#include "planificador.h"
+#include "estados.h"
+#include "globals.h"
 
 int fd_servidor_kernel = -1;
 int fd_cliente_kernel_Memory = -1;
 
-void conectarse_a_KernelMemory(t_config* config, t_log* logger){
+//Lista de instancias de io
+t_list* lista_io_stdin;
+t_list* lista_io_stdout;
+t_list* lista_io_sleep;
+
+//Semaforos para las listas de io
+pthread_mutex_t mutex_io_stdin = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_io_stdout = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_io_sleep = PTHREAD_MUTEX_INITIALIZER;
+
+//Semaforo para ios disponibles
+sem_t sem_io_stdin_disponible;
+sem_t sem_io_stdout_disponible;
+sem_t sem_io_sleep_disponible;
+
+t_list* lista_cpus;
+pthread_mutex_t mutex_cpus = PTHREAD_MUTEX_INITIALIZER;
+sem_t cpus_libres;
+
+// ===================== Inicializacion de semaforos y listas de IO =====================
+void inicializar_io_y_cpu_lists(){
+
+    lista_io_stdin = list_create();
+    lista_io_stdout = list_create();
+    lista_io_sleep = list_create();
+    lista_cpus = list_create();
+
+    sem_init(&sem_io_stdin_disponible, 0, 0);
+    sem_init(&sem_io_stdout_disponible, 0, 0);
+    sem_init(&sem_io_sleep_disponible, 0, 0);
+    sem_init(&cpus_libres, 0, 0);
+}
+// ===================== Conexion con Kernel Memory =====================
+void conectarse_a_KernelMemory(t_config* config){
     char *ip_kernel_Memory = config_get_string_value(config,"IP_KERNEL_MEMORY");
     char *puerto_kernel_Memory =config_get_string_value(config,"PUERTO_KERNEL_MEMORY");
 
     fd_cliente_kernel_Memory = crear_conexion(ip_kernel_Memory,puerto_kernel_Memory);
     if (fd_cliente_kernel_Memory == -1)
     {
-        log_error(logger, "No se pudo establecer conexion con el kernel Memory de ip:%s y puerto %s", ip_kernel_Memory, puerto_kernel_Memory);
-        limpiar_recursos(config,logger);
-        config_destroy(config);
+        log_error(logger,
+            "No se pudo establecer conexion con el kernel Memory de ip:%s y puerto %s",
+            ip_kernel_Memory,
+            puerto_kernel_Memory);
+
+        limpiar_recursos(config);
+
+        exit(EXIT_FAILURE);
     }
     
     log_info(logger, "## Conectado a Kernel Memory");
@@ -20,13 +61,38 @@ void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     if (cliente_Handshake(fd_cliente_kernel_Memory, HANDSHAKE_KERNEL_SCHEDULER, logger) == -1)
     {
         log_error(logger,"Hanshake rechazado");
-        limpiar_recursos(config, logger);
+        limpiar_recursos(config);
+        exit(EXIT_FAILURE);
     }
+    
+    pthread_t hilo_memory;
+    pthread_create(&hilo_memory,NULL,escuchar_kernel_memory,NULL);
+    pthread_detach(hilo_memory);    
 }
 
-//No solo inicia el servidor, sino que tambian se queda escuchando
+void* escuchar_kernel_memory(void* arg){
+    (void)arg;
+    while(1){
+        op_code cod_op;
+        if(recv(fd_cliente_kernel_Memory,&cod_op,sizeof(op_code),MSG_WAITALL) <= 0){
+            log_error(logger,"Kernel Memory desconectado");
+            break;
+        }
+        switch(cod_op){
+            case MEMORIA_CORRUPTA:
+                bsod_activado = true;
+                manejar_bsod();
+                break;
+            default:
+                log_warning(logger,"Operacion desconocida de Memory");
+                break;
+        }
+    }
+    return NULL;
+}
 
-void iniciar_servidor_Kernel(t_config* config, t_log* logger){
+// ===================== Servidor del Kernel =====================
+void iniciar_servidor_Kernel(t_config* config){
     //Busco ip y puerto de escucha
     char *ip = config_get_string_value(config, "IP_ESCUCHA");
     char *puerto = config_get_string_value(config, "PUERTO_ESCUCHA");
@@ -36,7 +102,6 @@ void iniciar_servidor_Kernel(t_config* config, t_log* logger){
     if (fd_servidor_kernel == -1)
     {
         log_error(logger, "Error al intentar iniciar el servidor del Kernel Scheduler");
-        log_destroy(logger);
         exit(EXIT_FAILURE);
     }
 
@@ -48,7 +113,6 @@ void iniciar_servidor_Kernel(t_config* config, t_log* logger){
             //Guarda en una variable diferente el socket_cliente
             t_args* args = malloc(sizeof(t_args));
             args->socket = socket_cliente;
-            args->logger = logger;
             
             //Creo hilos, se atienden en atender_cliente
             pthread_t thread;
@@ -60,70 +124,264 @@ void iniciar_servidor_Kernel(t_config* config, t_log* logger){
         }
     }
 }
+// ===================== Helpers internos =====================
+static t_pcb* buscar_pcb_block_por_pid(int pid){
+    t_pcb* pcb = NULL;
+    pthread_mutex_lock(&mutex_block);
+    for(int i = 0; i < list_size(estado_block->procesos); i++){
+        t_pcb* actual =list_get(estado_block->procesos,i);
 
-//implemento el handshake
-void *atender_cliente(void* args){
-    t_args* data = (t_args*) args;
-
-    int socket_cliente = data->socket;
-    t_log* logger = data->logger;
-    
-    op_code cod_op;
-
-    free(args);
-
-    if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
-        log_warning(logger, "Un modulo se desconectó.");
+        if(actual == NULL){
+            continue;
+        }
+        if(actual->pid == pid){
+            pcb = actual;
+            break;
+        }
     }
-    int handshakeOk = 1;
-    int handshakeIo = HANDSHAKE_OK;
-    switch (cod_op)
-    {
-    case HANDSHAKE_CPU:
-        log_info(logger, "## CPU <ID CPU> Conectada"); //TODO cambiar  <ID CPU>
-        send(socket_cliente, &handshakeOk, sizeof(int),0);
-        break;
-    case HANDSHAKE_IO:
-        log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>
-        send(socket_cliente, &handshakeIo, sizeof(int),0);
-        break;
-    default:
-        log_warning(logger,"Operación desconocida");
-        break;
-    }
-
+    pthread_mutex_unlock(&mutex_block);
+    return pcb;
 }
 
-void limpiar_recursos(t_config *config, t_log *logger){
+static t_io* buscar_io_por_socket(t_list* listaIO, int socket_io){
+    for(int i= 0 ; i < list_size(listaIO); i++){
+        t_io* io = list_get(listaIO, i);
+
+        if (io != NULL && io->socket == socket_io)
+        {
+            return io;
+        }
+    }
+    return NULL;
+}
+
+static void liberar_io(tipo_io tipo,int socket_io){
+
+    pthread_mutex_t* mutex = obtener_mutex_io(tipo);
+    t_list* lista_io = obtener_lista_io(tipo);
+    sem_t* sem_io = obtener_sem_io(tipo);
+
+    pthread_mutex_lock(mutex);
+
+    t_io* io =  obtener_io_por_socket(lista_io,socket_io);
+    
+    if(io != NULL){
+        io->libre = true;
+    }
+
+    pthread_mutex_unlock(mutex);
+    sem_post(sem_io);
+}
+
+static void limpiarPcb(t_pcb *pcb){
+    free(pcb->cadena_Bytes); 
+    pcb->cadena_Bytes= NULL;
+    pcb->cantidad_de_Bytes = 0;
+    pcb->milisegundos = 0;
+    pcb->tipo_de_io = IO_NINGUNA;
+    pcb->estado_de_bloqueo = NO_BLOCK;
+}
+
+static void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
+    switch(pcb->tipo_de_io){
+        case IO_STDIN: {
+            int cantidadDeBytes;
+            extraer_de_buffer(buffer,&cantidadDeBytes,sizeof(int));
+
+            char* bytes =malloc(cantidadDeBytes);
+            extraer_de_buffer(buffer,bytes,cantidadDeBytes);
+
+            /*
+                mandar a memoria
+            */
+
+            free(bytes);
+
+            break;
+        }
+        case IO_SLEEP:
+            break;
+        case IO_STDOUT:
+            break;
+        case IO_NINGUNA:
+            break;
+    }
+}
+
+static void finalizar_io_pcb(t_pcb* pcb){
+
+    limpiarPcb(pcb);
+
+    mover_block_a_ready(pcb);
+    
+    /*
+        futuro:
+
+        if(pcb->suspendido){
+            mover_block_a_suspend_ready(pcb);
+        }
+    */
+}
+
+static void manejar_fin_io(t_pcb *pcb, int socket_cliente,t_buffer* buffer){
+    
+    liberar_io(pcb->tipo_de_io, socket_cliente);
+
+    procesar_respuesta_io(pcb, buffer);
+
+    finalizar_io_pcb(pcb);
+}
+
+// ===================== Atencion de clientes =====================
+
+//Handlers para mejorar la funcion atender cliente
+static void handle_handshake_io(int socket_cliente){
+            int handshakeIo = HANDSHAKE_OK;
+            log_info(logger,"## IO Conectada");
+        
+            send(socket_cliente, &handshakeIo, sizeof(int),0);
+            
+            tipo_io tipo;
+            recv(socket_cliente, &tipo, sizeof(tipo_io), MSG_WAITALL);
+
+            t_io* nueva_io = malloc(sizeof(t_io));
+            nueva_io->socket = socket_cliente;
+            nueva_io->tipo = tipo;
+            nueva_io->libre = true;
+            
+            switch(tipo){
+                case IO_STDIN:
+                    pthread_mutex_lock(&mutex_io_stdin);
+                    list_add(lista_io_stdin, nueva_io);
+                    pthread_mutex_unlock(&mutex_io_stdin);
+                    sem_post(&sem_io_stdin_disponible);
+                    break;
+                case IO_STDOUT:
+                    pthread_mutex_lock(&mutex_io_stdout);
+                    list_add(lista_io_stdout, nueva_io);
+                    pthread_mutex_unlock(&mutex_io_stdout);
+                    sem_post(&sem_io_stdout_disponible);
+                    break;
+                case IO_SLEEP:
+                    pthread_mutex_lock(&mutex_io_sleep);
+                    list_add(lista_io_sleep, nueva_io);
+                    pthread_mutex_unlock(&mutex_io_sleep);
+                    sem_post(&sem_io_sleep_disponible);
+                    break;
+            }
+}
+
+static void handle_fin_io(int socket_cliente){
+    t_buffer* buffer = recibir_buffer(socket_cliente);
+            int pid;
+            extraer_de_buffer(buffer, &pid, sizeof(int));
+            
+            //Buscar el pcb bloqueado
+            t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+
+            if (pcb == NULL)
+            {
+                log_error(logger, "No se encontro el pcb para el pid %d", pid);
+                eliminar_buffer(buffer);
+                break;
+            }
+            manejar_fin_io(pcb, socket_cliente, buffer);
+            eliminar_buffer(buffer);
+}
+
+static void handle_handshake_cpu(int socket_cliente){
+    int handshakeCpu = 1;
+    log_info(logger, "## CPU %d Conectada", socket_cliente);
+
+            send(socket_cliente, &handshakeCpu, sizeof(int),0);
+            t_cpu* cpu = malloc(sizeof(t_cpu));
+
+            cpu->socket = socket_cliente;
+            cpu->libre = true;
+            cpu->pid_ejecutando = -1;
+
+            pthread_mutex_lock(&mutex_cpus);
+            list_add(lista_cpus,cpu);
+            pthread_mutex_unlock(&mutex_cpus);
+            sem_post(&cpus_libres); 
+}
+
+
+void *atender_cliente(void* args){
+    
+    t_args* data = (t_args*) args;
+    int socket_cliente = data->socket;
+    free(args);
+
+    while(1){
+        if (bsod_activado){break;}
+
+        op_code cod_op;
+
+        if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
+            log_warning(logger, "Un modulo se desconectó.");
+            //Eliminar de la lista de io si se desconecta una io. TODO
+            break;
+        }
+
+        switch (cod_op)
+        {
+            case HANDSHAKE_CPU:{
+                handle_handshake_cpu(socket_cliente);
+                break;
+            }
+            case HANDSHAKE_IO: {
+                handle_handshake_io(socket_cliente);
+                break;
+            }
+            case IO_FINALIZO:{
+                handle_fin_io(socket_cliente);
+                break;
+            }
+            case PROCESS_EXIT: {
+                int pid;
+                recv(socket_cliente, &pid, sizeof(int), MSG_WAITALL);
+                finalizar_proceso(pid);
+                liberar_cpu(socket_cliente);
+                break;
+            }
+        default:
+            log_warning(logger,"Operación desconocida");
+            break;
+        }
+    }
+    return NULL;
+}
+// ===================== Limpieza y utilidades =====================
+void limpiar_recursos(t_config *config){
     // Cerrar conexión con Kernel Memory
     if (fd_cliente_kernel_Memory != -1){
         close(fd_cliente_kernel_Memory);
         fd_cliente_kernel_Memory = -1;
     }
-
     // Cerrar servidor
     if (fd_servidor_kernel != -1){
         close(fd_servidor_kernel);
         fd_servidor_kernel = -1;
     }
-
     // Destruir config
     if (config != NULL){
         config_destroy(config);
     }
-
     // Destruir logger
     if (logger != NULL){
         log_destroy(logger);
     }
-
 }
 
 t_config* iniciar_config(char* path_config){
+    printf("Abriendo config en: %s\n", path_config);
+
     t_config* nuevo_config = config_create(path_config);
+
     if (nuevo_config == NULL)
     {
-        printf("error al inicializar el config");
+        printf("ERROR: no se pudo abrir el config\n");
         exit(EXIT_FAILURE);
     }
     return nuevo_config;

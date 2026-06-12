@@ -1,0 +1,201 @@
+#include "estados.h"
+#include "globals.h"
+t_estado *estado_new = NULL;
+t_estado *estado_ready = NULL;
+t_estado *estado_exec = NULL;
+t_estado *estado_block = NULL;
+t_estado *estado_exit = NULL;
+
+pthread_mutex_t mutex_new = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_block = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_exit = PTHREAD_MUTEX_INITIALIZER;
+
+sem_t procesosBlockeados;
+sem_t procesosEnReady;
+sem_t procesosEnNew;
+
+static t_estado* crear_estado(estado_proceso nombre) {
+    t_estado* estado = malloc(sizeof(t_estado));
+    if (estado == NULL) {
+        return NULL;
+    }
+
+    estado->estado = nombre;
+    estado->procesos = list_create();
+
+    if (estado->procesos == NULL) {
+        free(estado);
+        return NULL;
+    }
+    return estado;
+}
+
+void destruir_estado(t_estado *estado) {
+    if (estado == NULL) {
+        return;
+    }
+
+    if (estado->procesos != NULL) {
+        list_destroy(estado->procesos);
+    }
+
+    free(estado);
+}
+
+static pthread_mutex_t* obtener_mutex_de_estado(estado_proceso estado){
+    switch (estado)
+    {
+    case NEW:
+        return &mutex_new;
+    case READY:
+        return &mutex_ready;
+    case EXEC:
+        return &mutex_exec;
+    case BLOCK:
+        return &mutex_block;
+    case EXIT:
+        return &mutex_exit;
+    default:
+        return NULL; 
+    }
+}
+
+static char* estado_a_string(estado_proceso estado){
+    switch(estado){
+        case NEW: return "NEW";
+        case READY: return "READY";
+        case EXEC: return "EXEC";
+        case BLOCK: return "BLOCK";
+        case EXIT: return "EXIT";
+        default: return "DESCONOCIDO";
+    }
+}
+
+static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_destino) {
+    if (proceso == NULL || cola_origen == NULL || cola_destino == NULL){
+        return;
+    }
+    pthread_mutex_t* mutex_origen = obtener_mutex_de_estado(cola_origen->estado);
+
+    pthread_mutex_t* mutex_destino = obtener_mutex_de_estado(cola_destino->estado);
+
+    if (mutex_origen == NULL || mutex_destino == NULL) {
+        return;
+    }
+
+    //Sacamos el proceso de la cola origen
+    pthread_mutex_lock(mutex_origen);
+    list_remove_element(cola_origen->procesos,proceso);
+    pthread_mutex_unlock(mutex_origen);
+
+    
+    //Actualizamos el estado del PCB
+    proceso->estado = cola_destino->estado;
+
+    //Agregamos el proceso a la cola destino
+    pthread_mutex_lock(mutex_destino);
+    list_add(cola_destino->procesos,proceso);
+    pthread_mutex_unlock(mutex_destino);
+
+        log_info(logger, "## (%d) Pasa del estado %s al estado %s",proceso->pid, estado_a_string(cola_origen->estado), estado_a_string(cola_destino->estado));
+}
+
+void inicializar_Estados_y_Semaforos(void) {
+    estado_new = crear_estado(NEW);
+    estado_ready = crear_estado(READY);
+    estado_exec = crear_estado(EXEC);
+    estado_block = crear_estado(BLOCK);
+    estado_exit = crear_estado(EXIT);
+    sem_init(&procesosBlockeados,0, 0);
+    sem_init(&procesosEnReady,0, 0);
+    sem_init(&procesosEnNew,0,0);
+}
+
+/*
+NEW->READY    
+READY->EXIT  
+READY->EXEC   
+EXEC->READY   
+EXEC->BLOCK   
+EXEC->EXIT    
+BLOCK->READY  
+BLOCK->EXIT   
+*/
+
+void agregar_a_new(t_pcb *proceso){
+    proceso->estado = NEW;
+    pthread_mutex_lock(&mutex_new);
+    list_add(estado_new->procesos, proceso);
+    pthread_mutex_unlock(&mutex_new);
+    sem_post(&procesosEnNew);
+    log_info(logger,"## (%d) Pasa al estado NEW", proceso->pid);
+}
+
+void agregar_a_ready(t_pcb * proceso){
+    estado_proceso estadoAnterior = proceso->estado;
+    proceso->estado = READY;
+    pthread_mutex_lock(&mutex_ready);
+    list_add(estado_ready->procesos, proceso);
+    pthread_mutex_unlock(&mutex_ready);
+    sem_post(&procesosEnReady);
+    log_info(logger,"## (%d) Pasa del estado %s al estado READY", proceso->pid ,estado_a_string(estadoAnterior));
+}
+
+void mover_new_a_ready(t_pcb* proceso) {
+    mover_proceso(proceso, estado_new, estado_ready);
+    sem_post(&procesosEnReady);
+}
+
+void mover_ready_a_exit(t_pcb* proceso) {
+    mover_proceso(proceso, estado_ready, estado_exit);
+}
+
+void mover_ready_a_exec(t_pcb* proceso) {
+    mover_proceso(proceso, estado_ready, estado_exec);
+}
+
+void mover_exec_a_ready(t_pcb* proceso) {
+    mover_proceso(proceso, estado_exec, estado_ready);
+    sem_post(&procesosEnReady);
+}
+
+void mover_exec_a_block(t_pcb* proceso) {
+    mover_proceso(proceso, estado_exec, estado_block);
+    sem_post(&procesosBlockeados);
+}
+
+void mover_exec_a_exit(t_pcb* proceso) {
+    mover_proceso(proceso, estado_exec, estado_exit);
+}
+
+void mover_block_a_ready(t_pcb* proceso) {
+    mover_proceso(proceso, estado_block, estado_ready);
+    sem_post(&procesosEnReady);
+}
+
+void mover_block_a_exit(t_pcb* proceso) {
+    mover_proceso(proceso, estado_block, estado_exit);
+}
+
+//==================Mover toda la lista a exit (PARA BSOD)====================================
+void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen)
+{
+    pcb->estado = EXIT;
+    pthread_mutex_lock(&mutex_exit);
+    list_add(estado_exit->procesos,pcb);
+    pthread_mutex_unlock(&mutex_exit);
+
+    log_info(logger,"## (%d) Pasa del estado %s al estado EXIT",pcb->pid,estado_a_string(estado_origen));
+}
+
+void mover_todos_a_exit(t_estado* estado){
+    pthread_mutex_t* mutex = obtener_mutex_de_estado(estado->estado);
+    pthread_mutex_lock(mutex);
+    while(!list_is_empty(estado->procesos)){
+        t_pcb* pcb = list_remove(estado->procesos,0);
+        mover_a_exit_desde_estado(pcb,estado->estado);
+    }
+    pthread_mutex_unlock(mutex);
+}

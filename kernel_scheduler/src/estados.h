@@ -1,0 +1,73 @@
+#ifndef ESTADOS_H
+#define ESTADOS_H 
+
+#include <utils/utils.h>
+#include<stdio.h>
+#include<stdlib.h>
+#include <commons/collections/list.h>
+#include <semaphore.h>
+#include "pcb.h"
+
+typedef struct estado
+{
+    estado_proceso estado;
+    t_list* procesos;
+}t_estado;
+
+extern t_estado *estado_new;
+extern t_estado *estado_ready;
+extern t_estado *estado_exec;
+extern t_estado *estado_block;
+extern t_estado *estado_exit;
+
+extern pthread_mutex_t mutex_new;
+extern pthread_mutex_t mutex_ready;
+extern pthread_mutex_t mutex_exec;
+extern pthread_mutex_t mutex_block;
+extern pthread_mutex_t mutex_exit;
+
+extern sem_t procesosBlockeados;
+extern sem_t procesosEnReady;
+extern sem_t procesosEnNew;
+
+void inicializar_Estados_y_Semaforos(void);
+
+void agregar_a_new(t_pcb *proceso);
+
+void agregar_a_ready(t_pcb *proceso);
+
+//NEW->READY
+void mover_new_a_ready(t_pcb* proceso);
+
+//READY->EXIT
+void mover_ready_a_exit(t_pcb* proceso);
+
+//READY->EXEC
+void mover_ready_a_exec(t_pcb* proceso);
+
+//EXEC->READY
+void mover_exec_a_ready(t_pcb* proceso);
+
+//EXEC->BLOCK
+void mover_exec_a_block(t_pcb* proceso);
+
+//EXEC->EXIT
+void mover_exec_a_exit(t_pcb* proceso);
+
+//BLOCK->READY
+void mover_block_a_ready(t_pcb* proceso);
+
+//BLOCK->EXIT
+void mover_block_a_exit(t_pcb* proceso);
+
+void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen);
+
+void mover_todos_a_exit(t_estado* estado);
+
+#endif
+
+
+// Para manejar el estado bloqueado pienso lo siguiente, crear un nuevo hilo que haga lo sig 
+//While estado_block -> procesos != vacio ,  busco una io vacia el la lista de ios y mando a ejecutar a la io;
+//cuando io finalizo escucho en el hilo, y toco la lista de ios con un semaforo mutex para liberar la io.  
+// ALGO ASI PODRIA SER EL FLUJO

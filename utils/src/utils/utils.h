@@ -11,7 +11,6 @@
 #include <sys/select.h>
 #include <pthread.h>
 #include <commons/config.h>
-
 typedef enum {
     //HANDSHAKES
     HANDSHAKE_CPU = 1,
@@ -24,12 +23,34 @@ typedef enum {
 
     LECTURA_MEMORIA = 8,
     ESCRITURA_MEMORIA = 9,
-    SOLICITUD = 10
-    
-    //Para IO
-    EJECUTAR_IO = 11,
-    IO_FINALIZO = 12
+
+     //Para IO
+    EJECUTAR_IO = 10,
+    IO_FINALIZO = 11,
+    //Para KernelScheduler
+    PROCESS_EXIT = 12,
+    MEMORIA_CORRUPTA= 13,
+    EJECUTAR_PROCESO=14,
+    FIN_DE_QUANTUM = 15,
+    SOLICITUD=16
+
 } op_code;
+
+typedef enum{}
+
+typedef enum{
+    MUTEX_CREATE=1,
+    MUTEX_LOCK = 2,
+    MUTEX_UNLOCK=3,
+    MEM_ALLOC= 4,
+    MEM_FREE=5,
+    SLEEP = 6,
+    STDOUT=7,
+    STDIN=8,
+    INIT_PROC=9,
+    EXIT=10
+} t_syscalls;
+
 typedef struct {
     uint32_t size; // Tamaño del contenido
     uint32_t offset; // Posición de lectura/escritura
@@ -44,7 +65,8 @@ typedef struct {
 typedef enum {
     IO_STDIN = 1,
     IO_STDOUT = 2,
-    IO_SLEEP = 3
+    IO_SLEEP = 3,
+    IO_NINGUNA=4
 } tipo_io;
 
 /**
