@@ -1,0 +1,86 @@
+//#include <utils/utils.h>
+//#include <commons/log.h>
+//#include <commons/config.h>
+#include "KernelMemory_conexion.h"
+#include "instruccionesCpu/instruccionesCpu.h"
+#include "scheduler/scheduler.h"
+#include "logger/logger.h"
+
+void devolver_handshake(int socket_cliente) {
+    op_code respuesta = HANDSHAKE_OK;
+    
+    // Enviamos la confirmación al cliente
+    int bytes_enviados = send(socket_cliente, &respuesta, sizeof(op_code), 0);
+    
+    if (bytes_enviados > 0) {
+        log_info(logger, "Handshake respondido correctamente al socket %d", socket_cliente);
+    } else {
+        log_error(logger, "Error al intentar responder el handshake al socket %d", socket_cliente);
+    }
+}
+
+void atender_cliente_nuevo(void* arg) {
+    int socket_cliente = *(int*)arg;
+    free(arg); 
+
+    op_code codigo_handshake;
+    int bytes = recv(socket_cliente, &codigo_handshake, sizeof(op_code), MSG_WAITALL);
+
+    if (bytes <= 0) {
+        log_warning(logger, "Cliente desconectado antes del handshake.");
+        close(socket_cliente);
+        return;
+    }
+
+    // Identificamos quién es y llamamos a la genérica
+    switch (codigo_handshake) {
+        case HANDSHAKE_CPU:
+            log_info(logger, "Handshake recibido: CPU.");
+            devolver_handshake(socket_cliente);
+            atender_cpu(socket_cliente);
+            break;
+
+        case HANDSHAKE_SWAP:
+            log_info(logger, "Handshake recibido: SWAP.");
+            devolver_handshake(socket_cliente);
+            break;
+            
+        case HANDSHAKE_KERNEL_SCHEDULER:
+            log_info(logger, "Handshake recibido: Scheduler.");
+            devolver_handshake(socket_cliente);
+            atender_kernel(socket_cliente);
+            break;
+
+        case HANDSHAKE_MEMORY_STICK:
+            log_info(logger, "Handshake recibido: Memory Stick.");
+            devolver_handshake(socket_cliente);
+            break;
+
+        default:
+            log_warning(logger, "Handshake desconocido o no autorizado.");
+            close(socket_cliente);
+            return;
+    }
+}
+
+void atender_conexiones_multihilo(int fd_servidor) {
+    log_info(logger, "Servidor multihilo listo para recibir conexiones.");
+
+    while (1) {
+        int socket_cliente = esperar_cliente(fd_servidor);
+        
+        if (socket_cliente != -1) {
+            // Reservamos memoria para el socket
+            int* socket_para_hilo = malloc(sizeof(int));
+            *socket_para_hilo = socket_cliente;
+
+            // Creamos el hilo
+            pthread_t hilo_cliente;
+            // Nota: atender_cliente_nuevo debe estar definida antes que esta función
+            pthread_create(&hilo_cliente, NULL, (void*)atender_cliente_nuevo, socket_para_hilo);
+            
+            // Desvinculamos el hilo
+            pthread_detach(hilo_cliente); 
+        }
+    }
+}
