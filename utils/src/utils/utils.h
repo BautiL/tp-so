@@ -31,7 +31,8 @@ typedef enum {
     PROCESS_EXIT = 12,
     MEMORIA_CORRUPTA= 13,
     EJECUTAR_PROCESO=14,
-    FIN_DE_QUANTUM = 15
+    FIN_DE_QUANTUM = 15,
+    SOLICITUD=16
 
 } op_code;
 
@@ -127,5 +128,7 @@ void eliminar_buffer(t_buffer* buffer);
  * @param logger Puntero al logger para registrar eventos.
  */
 int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger);
+
+char* recibir_string(int socket);
 
 #endif /* UTILS_SOCKETS_H_ */
