@@ -81,6 +81,21 @@ int main(int argc, char* argv[]) {
     // 3. conectar CPU a los servidores necesarios
     conectarse_a_servidores(config, logger);
 
+    // 4. Iniciar el ciclo de Fetch-Decode-Execute
+    // 1. MOCK DEL KERNEL: Creamos un PCB falso a mano
+    pcb_actual = malloc(sizeof(t_pcb));
+    pcb_actual->pid = 999;
+    pcb_actual->registros.PC = 0;
+    // Inicializamos registros en 0
+    pcb_actual->registros.AX = 0;
+    pcb_actual->registros.BX = 0;
+
+    bool fin_de_proceso = false;
+
+    while (!fin_de_proceso) {
+        fetch();
+    }
+
     // Al final, limpiar recursos
     limpiar_recursos(logger, config);
 
