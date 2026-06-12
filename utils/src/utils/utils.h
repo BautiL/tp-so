@@ -13,6 +13,7 @@
 #include <commons/config.h>
 
 typedef enum {
+    //HANDSHAKES
     HANDSHAKE_CPU = 1,
     HANDSHAKE_KERNEL_SCHEDULER = 2,
     HANDSHAKE_KERNEL_MEMORY = 3,
@@ -24,6 +25,10 @@ typedef enum {
     LECTURA_MEMORIA = 8,
     ESCRITURA_MEMORIA = 9,
     SOLICITUD = 10
+    
+    //Para IO
+    EJECUTAR_IO = 11,
+    IO_FINALIZO = 12
 } op_code;
 typedef struct {
     uint32_t size; // Tamaño del contenido
