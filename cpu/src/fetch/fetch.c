@@ -4,8 +4,28 @@
 #include "utils/utils.h"
 #include "decode/decode.h"
 
-fetch(fd_kernel_memory) {
-    t_solicitud_instruccion solicitud;
+char* pseudocodigo_prueba[] = {
+    "SET AX 10",
+    "SET BX 5",
+    "SUM AX BX",   // AX debería quedar en 15
+    "EXIT"         // Instrucción inventada para frenar el ciclo
+};
+
+fetch(/*fd_kernel_memory*/) {
+    uint32_t pc_actual = pcb_actual->registros.PC;
+    
+    // Leemos la instrucción del array
+    char* instruccion_leida = pseudocodigo_prueba[pc_actual];
+    if(strcmp(instruccion_leida, "EXIT") == 0) {
+        // Si la instrucción es EXIT, terminamos el proceso
+        log_info(logger, "Proceso %d ha finalizado su ejecución", pcb_actual->pid);
+        exit(0);
+    }
+    strdup(instruccion_leida);
+    
+    decode(instruccion_leida);
+    
+    /*t_solicitud_instruccion solicitud;
     solicitud.pid = pcb_actual.pid;
     solicitud.pc = registros_cpu.pc;
 
@@ -22,5 +42,5 @@ fetch(fd_kernel_memory) {
     free(instruccion);
     } else {
         log_error(logger, "Se desconectó la Memoria durante el Fetch");
-    }
+    }*/
 }
