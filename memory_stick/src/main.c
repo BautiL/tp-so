@@ -4,6 +4,7 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/utils.h>
+#include <operaciones/operaciones.h>
 
 t_log* logger_stick;
 void* espacio_memoria; // bytes reales
@@ -45,6 +46,8 @@ int main(int argc, char* argv[]) {
     // 1. Inicialización básica
     t_log* logger = log_create("stick.log", "MEMORY_STICK", 1, LOG_LEVEL_INFO);
     t_config* config = config_create("../src/stick.config");
+    int tamanio = atoi(argv[2]);
+    espacio_memoria = malloc(tamanio);
 
     // 2. PASO A: Conectarse al Kernel Memory (Cliente)
     char* ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
