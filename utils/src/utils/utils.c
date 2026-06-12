@@ -229,6 +229,11 @@ int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger
     return 1;
 }
 
+void eliminar_paquete(t_paquete* paquete) {
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+}
 char* recibir_string(int socket) {
     uint32_t tamanio;
     // 1. Recibimos el tamaño (Si da error, devolvemos NULL)
