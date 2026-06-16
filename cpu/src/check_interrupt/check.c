@@ -1,3 +1,5 @@
+#include "check.h"
+
 bool hay_interrupcion = false;
 uint32_t pid_a_interrumpir = 0;
 t_motivo_interrupcion motivo_actual = SIN_INTERRUPCION;

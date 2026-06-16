@@ -1,46 +1,41 @@
 #include <stdlib.h>
+#include <string.h>
 #include "instrucciones/instrucciones.h"
 #include "fetch.h"
 #include "utils/utils.h"
 #include "decode/decode.h"
 
-char* pseudocodigo_prueba[] = {
-    "SET AX 10",
-    "SET BX 5",
-    "SUM AX BX",   // AX debería quedar en 15
-    "EXIT"         // Instrucción inventada para frenar el ciclo
-};
+// Recordá importar externamente el socket y las globales que necesites
+extern int fd_kernel_scheduler; 
+extern t_pcb* pcb_actual;
+extern t_log* logger;
 
-fetch(/*fd_kernel_memory*/) {
+void fetch() {
     uint32_t pc_actual = pcb_actual->registros.PC;
     
-    // Leemos la instrucción del array
-    char* instruccion_leida = pseudocodigo_prueba[pc_actual];
-    if(strcmp(instruccion_leida, "EXIT") == 0) {
-        // Si la instrucción es EXIT, terminamos el proceso
-        log_info(logger, "Proceso %d ha finalizado su ejecución", pcb_actual->pid);
-        exit(0);
-    }
-    strdup(instruccion_leida);
+    // 1. Armamos el paquete de solicitud
+    t_paquete* paquete_solicitud = crear_paquete(SOLICITUD_INSTRUCCION);
     
-    decode(instruccion_leida);
+    // Serializamos enviando la dirección de memoria de cada campo numérico
+    agregar_a_paquete(paquete_solicitud, &(pcb_actual->pid), sizeof(uint32_t));
+    agregar_a_paquete(paquete_solicitud, &pc_actual, sizeof(uint32_t));
     
-    /*t_solicitud_instruccion solicitud;
-    solicitud.pid = pcb_actual.pid;
-    solicitud.pc = registros_cpu.pc;
-
-    t_paquete paquete_solicitud = crear_paquete(SOLICITUD);
-    agregar_a_paquete(paquete_solicitud, &solicitud.pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete_solicitud, &solicitud.pc, sizeof(uint32_t));
-    enviar_paquete(paquete_solicitud, fd_kernel_memory);
+    // 2. Enviamos la petición de instrucción al módulo Kernel
+    enviar_paquete(paquete_solicitud, fd_kernel_scheduler);
     eliminar_paquete(paquete_solicitud);
 
-    char* instruccion = recibir_string(fd_kernel_memory);
+    // 3. Recibimos el texto crudo
+    char* instruccion = recibir_string(fd_kernel_scheduler);
 
     if (instruccion != NULL) {
-    decode(instruccion);
-    free(instruccion);
+        log_info(logger, "Fetch de instrucción: %s", instruccion);
+        
+        // Lo mandamos directo a decodificar
+        decode(instruccion);
+        
+        // Liberamos la memoria que malloc reservó dentro de recibir_string
+        free(instruccion);
     } else {
-        log_error(logger, "Se desconectó la Memoria durante el Fetch");
-    }*/
+        log_error(logger, "Fallo de red durante el Fetch de la instrucción");
+    }
 }

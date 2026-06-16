@@ -1,6 +1,8 @@
 #ifndef INSTRUCCIONES_H_
 #define INSTRUCCIONES_H_
 
+#include <commons/collections/list.h>
+#include <stdint.h>
 typedef struct {
     uint32_t pc;
     uint8_t ax;
@@ -34,10 +36,15 @@ typedef struct {
 } t_instruccion;
 
 typedef struct {
+    uint32_t id;
+    uint32_t direccion_base;
+    uint32_t tamanio;
+} t_segmento;
+
+typedef struct {
     uint32_t pid;
-    uint32_t quantum;
-    
     t_registros registros;
+    t_list* tabla_segmentos;
 } t_pcb;
 
 extern t_pcb pcb_actual;
