@@ -1,8 +1,10 @@
-#include "instrucciones/instrucciones.h"
-#include "execute.h"
+#include "../instrucciones/instrucciones.h"
+#include "../execute/execute.h"
 #include <commons/log.h>
 #include <commons/string.h>
 #include <stdlib.h>
+#include "mmu/mmu.h"
+#include "cpu.h"
 
 void decode(char* instruccion) {
     char** instruccion_separada = preparar_instruccion(instruccion);
@@ -33,7 +35,9 @@ void decode(char* instruccion) {
     }
     else if(strcmp(instruccion_separada[0], "MOV_IN") == 0) {
         if(chequear_cantidad(instruccion, 2)) {
-            mov_in(instruccion_separada[1]);
+            char* registro_destino = instruccion_separada[1];
+                
+            mov_in(registro_destino); 
         }
         else {
             parametros_incorrectos();
@@ -41,7 +45,9 @@ void decode(char* instruccion) {
     }
     else if(strcmp(instruccion_separada[0], "MOV_OUT") == 0) {
         if(chequear_cantidad(instruccion, 2)) {
-            mov_in(instruccion_separada[1]);
+            char* registro_origen = instruccion_separada[1];
+            
+            mov_out(registro_origen);
         }
         else {
             parametros_incorrectos();
@@ -65,7 +71,9 @@ void decode(char* instruccion) {
     }
     else if(strcmp(instruccion_separada[0], "COPY_MEM") == 0) {
         if(chequear_cantidad(instruccion, 2)) {
-            copy_mem(instruccion_separada[1]);
+            char* registro_tamanio = instruccion_separada[1];
+            
+            copy_mem(registro_tamanio);
         }
         else {
             parametros_incorrectos();

@@ -7,12 +7,17 @@
 #include "fetch/fetch.h"
 #include "check_interrupt/check.h"
 #include "instrucciones/instrucciones.h"
+#include "cpu.h"
 
+logger = NULL;
 
 // FDs de servidores
 int fd_kernel_scheduler = -1;
 int fd_kernel_memory = -1;
 int fd_memory_stick = -1;
+
+uint32_t tam_max_segmento = 0;
+t_pcb* pcb_actual = NULL;
 
 void conectarse_a_servidores(t_config* config, t_log* logger) {
     op_code cpu_id = HANDSHAKE_CPU;
@@ -25,6 +30,7 @@ void conectarse_a_servidores(t_config* config, t_log* logger) {
     if (fd_kernel_memory != -1) {
         log_info(logger, "Conectado a Kernel Memory (FD: %d)", fd_kernel_memory);
         send(fd_kernel_memory, &cpu_id, sizeof(op_code), 0);
+        recv(fd_kernel_memory, &tam_max_segmento, sizeof(uint32_t), MSG_WAITALL)
     }
 
     // 2. Conexión a Kernel Scheduler

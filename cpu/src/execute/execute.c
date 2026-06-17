@@ -3,40 +3,67 @@
 #include <commons/log.h>
 #include <commons/string.h>
 #include <stdlib.h>
+#include "mmu/mmu.h"
+#include "cpu.h"
+
+int dir_registro;
+
+int obtener_tamanio_registro(char* registro) {
+    if(registro[0] == 'E' || registro[0] == 'S' || registro[0] == 'P' || (registro[0] == 'D' && registro[1] == 'I')) {
+        return 4;
+    }
+    else {
+        return 1;
+    }
+}
+
+int obtener_direccion_fisica(uint32_t dir_logica, uint32_t bytes_a_operar) {
+    
+    t_direccion_logica_separada dir_split = separar_direccion(dir_logica, tam_max_segmento);
+    
+    if (verificar_segmentation_fault(dir_split, bytes_a_operar, pcb_actual->tabla_segmentos)) {
+        log_error(logger, "SEGMENTATION FAULT en el proceso %d", pcb_actual->pid);
+        // Acá deberías setear tu motivo de desalojo global
+        // ej: motivo_actual = DESALOJO_SEG_FAULT;
+        return -1; 
+    }
+    
+    return traducir_a_fisica(dir_split, pcb_actual->tabla_segmentos);
+}
 
 void escribir_registro(char* nombre_registro, uint32_t valor) {
     if(strcmp(nombre_registro, "PC") == 0) {
-        registros_cpu.pc = valor;
+        pcb_actual.registros.pc = valor;
     }
     else if(strcmp(nombre_registro, "AX") == 0) {
-        registros_cpu.ax = valor;
+        pcb_actual.registros.ax = valor;
     }
     else if(strcmp(nombre_registro, "BX") == 0) {
-        registros_cpu.bx = valor;
+        pcb_actual.registros.bx = valor;
     }
     else if(strcmp(nombre_registro, "CX") == 0) {
-        registros_cpu.cx = valor;
+        pcb_actual.registros.cx = valor;
     }
     else if(strcmp(nombre_registro, "DX") == 0) {
-        registros_cpu.dx = valor;
+        pcb_actual.registros.dx = valor;
     }
     else if(strcmp(nombre_registro, "EAX") == 0) {
-        registros_cpu.eax = valor;
+        pcb_actual.registros.eax = valor;
     }
     else if(strcmp(nombre_registro, "EBX") == 0) {
-        registros_cpu.ebx = valor;
+        pcb_actual.registros.ebx = valor;
     }
     else if(strcmp(nombre_registro, "ECX") == 0) {
-        registros_cpu.ecx = valor;
+        pcb_actual.registros.ecx = valor;
     }
     else if(strcmp(nombre_registro, "EDX") == 0) {
-        registros_cpu.edx = valor;
+        pcb_actual.registros.edx = valor;
     }
     else if(strcmp(nombre_registro, "SI") == 0) {
-        registros_cpu.si = valor;
+        pcb_actual.registros.si = valor;
     }
     else if(strcmp(nombre_registro, "DI") == 0) {
-        registros_cpu.di = valor;
+        pcb_actual.registros.di = valor;
     }
 
     return 0;
@@ -44,37 +71,37 @@ void escribir_registro(char* nombre_registro, uint32_t valor) {
 
 uint32_t leer_registro(char* nombre_registro) {
     if(strcmp(nombre_registro, "PC") == 0) {
-        return registros_cpu.pc;
+        return pcb_actual.registros.pc;
     }
     else if(strcmp(nombre_registro, "AX") == 0) {
-        return registros_cpu.ax;
+        return pcb_actual.registros.ax;
     }
     else if(strcmp(nombre_registro, "BX") == 0) {
-        return registros_cpu.bx;
+        return pcb_actual.registros.bx;
     }
     else if(strcmp(nombre_registro, "CX") == 0) {
-        return registros_cpu.cx;
+        return pcb_actual.registros.cx;
     }
     else if(strcmp(nombre_registro, "DX") == 0) {
-        return registros_cpu.dx;
+        return pcb_actual.registros.dx;
     }
     else if(strcmp(nombre_registro, "EAX") == 0) {
-        return registros_cpu.eax;
+        return pcb_actual.registros.eax;
     }
     else if(strcmp(nombre_registro, "EBX") == 0) {
-        return registros_cpu.ebx;
+        return pcb_actual.registros.ebx;
     }
     else if(strcmp(nombre_registro, "ECX") == 0) {
-        return registros_cpu.ecx;
+        return pcb_actual.registros.ecx;
     }
     else if(strcmp(nombre_registro, "EDX") == 0) {
-        return registros_cpu.edx;
+        return pcb_actual.registros.edx;
     }
     else if(strcmp(nombre_registro, "SI") == 0) {
-        return registros_cpu.si;
+        return pcb_actual.registros.si;
     }
     else if(strcmp(nombre_registro, "DI") == 0) {
-        return registros_cpu.di;
+        return pcb_actual.registros.di;
     }
 
     return 0;
@@ -101,24 +128,83 @@ void set(char* registro, char* valor) {
     aumentar_pc();
 }
 
-void mov_in(char* registro_datos) {
-    uint32_t direccion_logica = leer_registro("SI");
+void mov_in(char* registro_destino) {
+    // 1. Obtenemos qué vamos a leer
+    uint32_t bytes_a_leer = obtener_tamanio_registro(registro_destino);
     
-    // 1. Falta MMU: Traducir direccion_logica a direccion_fisica
-    // 2. Falta Red: Mandar a pedir a la Memoria el valor que está en esa direccion_fisica
-    // 3. Recibir el valor (ej: uint32_t valor_leido)
-    
-    // 4. Recién ahí lo guardás en el registro destino
-    // escribir_registro(registro_datos, valor_leido);
+    // 2. Buscamos la dirección lógica cruda desde el registro SI de la CPU
+    uint32_t dir_logica = pcb_actual->registros.si;
+    uint32_t dir_fisica = 0;
 
-    log_info(logger, "Ejecutado MOV IN: Pendiente de implementar red/MMU");
-    aumentar_pc();
+    int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_leer);
+    
+    if (resultado_traduccion == -1) {
+        // El error de SEG FAULT ya se logueó en la MMU. 
+        // Cortamos la ejecución de esta instrucción.
+        return; 
+    }
+    dir_fisica = (uint32_t)resultado_traduccion;
+
+    log_info(logger, "Execute MOV_IN: Pidiendo %d bytes a la Dir Física %d", bytes_a_leer, dir_fisica);
+
+    // 4. Operatoria de red (Petición a Memoria)
+    t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
+    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &bytes_a_leer, sizeof(uint32_t));
+    
+    enviar_paquete(paquete, fd_kernel_memory);
+    eliminar_paquete(paquete);
+
+    // 5. Recepción y guardado
+    op_code rta = recibir_operacion(fd_kernel_memory);
+    if (rta == LECTURA_OK) {
+        t_buffer* buffer = recibir_buffer(fd_kernel_memory);
+        
+        uint32_t valor_leido = extraer_uint32_del_buffer(buffer); 
+        eliminar_buffer(buffer);
+        
+        escribir_registro(registro_destino, valor_leido);
+        log_info(logger, "MOV_IN exitoso. %s = %d", registro_destino, valor_leido);
+    }
 }
 
-void mov_out(char* registro_datos) {
-    // falta MMU
-    // comunicacion con kernel
-    aumentar_pc();
+void mov_out(char* registro_origen) {
+    // 1. Obtenemos el tamaño y el valor exacto a escribir
+    uint32_t bytes_a_escribir = obtener_tamanio_registro(registro_origen);
+    uint32_t valor_a_escribir = leer_registro(registro_origen); 
+    
+    // 2. Buscamos la dirección lógica en DI (Destination Index)
+    uint32_t dir_logica = pcb_actual->registros.di;
+    uint32_t dir_fisica = 0;
+
+    int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_escribir);
+    
+    if (resultado_traduccion == -1) {
+        return; // Hubo SEG_FAULT, cortamos la ejecución
+    }
+    dir_fisica = (uint32_t)resultado_traduccion;
+
+    log_info(logger, "Execute MOV_OUT: Escribiendo el valor %d (%d bytes) en la Dir Física %d", 
+             valor_a_escribir, bytes_a_escribir, dir_fisica);
+
+    // 4. Operatoria de red (Petición de ESCRITURA)
+    t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
+    
+    // Le mandamos a la Memoria dónde escribir, cuánto pesa, y la data real
+    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &bytes_a_escribir, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &valor_a_escribir, bytes_a_escribir); 
+    
+    enviar_paquete(paquete, fd_kernel_memory);
+    eliminar_paquete(paquete);
+
+    // 5. Esperamos la confirmación (ACK) de la memoria
+    op_code rta = recibir_operacion(fd_kernel_memory);
+    if (rta == ESCRITURA_OK) {
+        log_info(logger, "MOV_OUT exitoso.");
+    } else {
+        log_error(logger, "Fallo al escribir en memoria.");
+    }
 }
 
 void sum(char* registro_destino, char* registro_origen) {
@@ -172,4 +258,72 @@ void jnz(char* registro, char* instruccion) {
     escribir_registro(registro, num_instruccion);
 
     log_info(logger, "Ejecutado JNZ: guardado %d en %s", num_instruccion, registro); 
+}
+
+void copy_mem(char* registro_tamanio) {
+    // 1. Averiguamos cuántos bytes copiar leyendo el contenido del registro pasado por parámetro
+    uint32_t bytes_a_copiar = leer_registro(registro_tamanio);
+    
+    // 2. Buscamos ambas direcciones lógicas
+    uint32_t dir_logica_origen = pcb_actual->registros.si;
+    uint32_t dir_logica_destino = pcb_actual->registros.di;
+    
+    uint32_t dir_fisica_origen = 0;
+    uint32_t dir_fisica_destino = 0;
+
+    int resultado_origen = obtener_direccion_fisica(dir_logica_origen, bytes_a_copiar);
+    if (resultado_origen == -1) return; // SEG FAULT en lectura
+    dir_fisica_origen = (uint32_t)resultado_origen;
+
+    int resultado_destino = obtener_direccion_fisica(dir_logica_destino, bytes_a_copiar);
+    if (resultado_destino == -1) return; // SEG FAULT en escritura
+    dir_fisica_destino = (uint32_t)resultado_destino;
+
+    log_info(logger, "Execute COPY_MEM: Copiando %d bytes desde la Dir Física %d hacia la Dir Física %d", 
+             bytes_a_copiar, dir_fisica_origen, dir_fisica_destino);
+
+    // ========================================================
+    // ETAPA A: LEER DE LA MEMORIA ORIGEN
+    // ========================================================
+    t_paquete* paquete_lectura = crear_paquete(LECTURA_MEMORIA);
+    agregar_a_paquete(paquete_lectura, &dir_fisica_origen, sizeof(uint32_t));
+    agregar_a_paquete(paquete_lectura, &bytes_a_copiar, sizeof(uint32_t));
+    
+    enviar_paquete(paquete_lectura, fd_kernel_memory);
+    eliminar_paquete(paquete_lectura);
+
+    op_code rta_lectura = recibir_operacion(fd_kernel_memory);
+    if (rta_lectura == LECTURA_OK) {
+        t_buffer* buffer = recibir_buffer(fd_kernel_memory);
+        
+        // Reservamos un bloque de memoria temporal para guardar lo que llegó
+        void* datos_temporales = malloc(bytes_a_copiar);
+        extraer_de_buffer(buffer, datos_temporales, bytes_a_copiar);
+        destruir_buffer(buffer);
+
+        // ========================================================
+        // ETAPA B: ESCRIBIR EN LA MEMORIA DESTINO
+        // ========================================================
+        t_paquete* paquete_escritura = crear_paquete(ESCRITURA_MEMORIA);
+        agregar_a_paquete(paquete_escritura, &dir_fisica_destino, sizeof(uint32_t));
+        agregar_a_paquete(paquete_escritura, &bytes_a_copiar, sizeof(uint32_t));
+        
+        // Adjuntamos el bloque de memoria que acabamos de leer
+        agregar_a_paquete(paquete_escritura, datos_temporales, bytes_a_copiar);
+        
+        enviar_paquete(paquete_escritura, fd_kernel_memory);
+        eliminar_paquete(paquete_escritura);
+        
+        // Ya lo metimos en el paquete, podemos liberar la caja temporal
+        free(datos_temporales);
+
+        op_code rta_escritura = recibir_operacion(fd_kernel_memory);
+        if (rta_escritura == ESCRITURA_OK) {
+            log_info(logger, "COPY_MEM exitoso.");
+        } else {
+            log_error(logger, "Fallo al escribir en la dirección de destino durante COPY_MEM.");
+        }
+    } else {
+        log_error(logger, "Fallo al leer la dirección de origen durante COPY_MEM.");
+    }
 }

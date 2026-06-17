@@ -4,14 +4,10 @@
 #include "fetch.h"
 #include "utils/utils.h"
 #include "decode/decode.h"
-
-// Recordá importar externamente el socket y las globales que necesites
-extern int fd_kernel_scheduler; 
-extern t_pcb* pcb_actual;
-extern t_log* logger;
+#include "cpu.h"
 
 void fetch() {
-    uint32_t pc_actual = pcb_actual->registros.PC;
+    uint32_t pc_actual = pcb_actual->registros.pc;
     
     // 1. Armamos el paquete de solicitud
     t_paquete* paquete_solicitud = crear_paquete(SOLICITUD_INSTRUCCION);
