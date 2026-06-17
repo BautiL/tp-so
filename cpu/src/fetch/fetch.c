@@ -24,7 +24,7 @@ void fetch() {
     char* instruccion = recibir_string(fd_kernel_scheduler);
 
     if (instruccion != NULL) {
-        log_info(logger, "Fetch de instrucción: %s", instruccion);
+        log_info(logger, "##PID: %d - FETCH - Program Counter: %d", pcb_actual->registros.pid, pcb_actual->registros.pc);
         
         // Lo mandamos directo a decodificar
         decode(instruccion);

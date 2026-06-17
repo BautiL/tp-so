@@ -8,6 +8,10 @@
 
 int dir_registro;
 
+void loguear_escritura_lectura(char* leer_escribir, uint32_t dir_fisica, char* valor) {
+    log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %s", pcb_actual->pid, leer_escribir, dir_fisica, valor);
+}
+
 int obtener_tamanio_registro(char* registro) {
     if(registro[0] == 'E' || registro[0] == 'S' || registro[0] == 'P' || (registro[0] == 'D' && registro[1] == 'I')) {
         return 4;
@@ -33,37 +37,37 @@ int obtener_direccion_fisica(uint32_t dir_logica, uint32_t bytes_a_operar) {
 
 void escribir_registro(char* nombre_registro, uint32_t valor) {
     if(strcmp(nombre_registro, "PC") == 0) {
-        pcb_actual.registros.pc = valor;
+        pcb_actual->registros.pc = valor;
     }
     else if(strcmp(nombre_registro, "AX") == 0) {
-        pcb_actual.registros.ax = valor;
+        pcb_actual->registros.ax = valor;
     }
     else if(strcmp(nombre_registro, "BX") == 0) {
-        pcb_actual.registros.bx = valor;
+        pcb_actual->registros.bx = valor;
     }
     else if(strcmp(nombre_registro, "CX") == 0) {
-        pcb_actual.registros.cx = valor;
+        pcb_actual->registros.cx = valor;
     }
     else if(strcmp(nombre_registro, "DX") == 0) {
-        pcb_actual.registros.dx = valor;
+        pcb_actual->registros.dx = valor;
     }
     else if(strcmp(nombre_registro, "EAX") == 0) {
-        pcb_actual.registros.eax = valor;
+        pcb_actual->registros.eax = valor;
     }
     else if(strcmp(nombre_registro, "EBX") == 0) {
-        pcb_actual.registros.ebx = valor;
+        pcb_actual->registros.ebx = valor;
     }
     else if(strcmp(nombre_registro, "ECX") == 0) {
-        pcb_actual.registros.ecx = valor;
+        pcb_actual->registros.ecx = valor;
     }
     else if(strcmp(nombre_registro, "EDX") == 0) {
-        pcb_actual.registros.edx = valor;
+        pcb_actual->registros.edx = valor;
     }
     else if(strcmp(nombre_registro, "SI") == 0) {
-        pcb_actual.registros.si = valor;
+        pcb_actual->registros.si = valor;
     }
     else if(strcmp(nombre_registro, "DI") == 0) {
-        pcb_actual.registros.di = valor;
+        pcb_actual->registros.di = valor;
     }
 
     return 0;
@@ -71,37 +75,37 @@ void escribir_registro(char* nombre_registro, uint32_t valor) {
 
 uint32_t leer_registro(char* nombre_registro) {
     if(strcmp(nombre_registro, "PC") == 0) {
-        return pcb_actual.registros.pc;
+        return pcb_actual->registros.pc;
     }
     else if(strcmp(nombre_registro, "AX") == 0) {
-        return pcb_actual.registros.ax;
+        return pcb_actual->registros.ax;
     }
     else if(strcmp(nombre_registro, "BX") == 0) {
-        return pcb_actual.registros.bx;
+        return pcb_actual->registros.bx;
     }
     else if(strcmp(nombre_registro, "CX") == 0) {
-        return pcb_actual.registros.cx;
+        return pcb_actual->registros.cx;
     }
     else if(strcmp(nombre_registro, "DX") == 0) {
-        return pcb_actual.registros.dx;
+        return pcb_actual->registros.dx;
     }
     else if(strcmp(nombre_registro, "EAX") == 0) {
-        return pcb_actual.registros.eax;
+        return pcb_actual->registros.eax;
     }
     else if(strcmp(nombre_registro, "EBX") == 0) {
-        return pcb_actual.registros.ebx;
+        return pcb_actual->registros.ebx;
     }
     else if(strcmp(nombre_registro, "ECX") == 0) {
-        return pcb_actual.registros.ecx;
+        return pcb_actual->registros.ecx;
     }
     else if(strcmp(nombre_registro, "EDX") == 0) {
-        return pcb_actual.registros.edx;
+        return pcb_actual->registros.edx;
     }
     else if(strcmp(nombre_registro, "SI") == 0) {
-        return pcb_actual.registros.si;
+        return pcb_actual->registros.si;
     }
     else if(strcmp(nombre_registro, "DI") == 0) {
-        return pcb_actual.registros.di;
+        return pcb_actual->registros.di;
     }
 
     return 0;
@@ -115,20 +119,23 @@ void aumentar_pc() {
 }
 
 void noop() {
+    log_info(logger, "## PID: %d - Ejecutando: %s", pcb_actual->pid, "NOOP");
     sleep(1); // tiene que ser una cantidad en milisegundos, no un segundo entero
     aumentar_pc();
 }
 
 void set(char* registro, char* valor) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "SET", registro, valor);
+
     uint32_t valor_int = (uint32_t) atoi(valor);
 
     escribir_registro(registro, valor_int);
 
-    log_info(logger, "Ejecutado SET: guardado %d en %s", valor_int, registro);
     aumentar_pc();
 }
 
 void mov_in(char* registro_destino) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MOV_IN", registro_destino);
     // 1. Obtenemos qué vamos a leer
     uint32_t bytes_a_leer = obtener_tamanio_registro(registro_destino);
     
@@ -144,6 +151,7 @@ void mov_in(char* registro_destino) {
         return; 
     }
     dir_fisica = (uint32_t)resultado_traduccion;
+    loguear_escritura_lectura("LEER", dir_fisica, registro_destino);
 
     log_info(logger, "Execute MOV_IN: Pidiendo %d bytes a la Dir Física %d", bytes_a_leer, dir_fisica);
 
@@ -169,6 +177,7 @@ void mov_in(char* registro_destino) {
 }
 
 void mov_out(char* registro_origen) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MOV_OUT", registro_origen);
     // 1. Obtenemos el tamaño y el valor exacto a escribir
     uint32_t bytes_a_escribir = obtener_tamanio_registro(registro_origen);
     uint32_t valor_a_escribir = leer_registro(registro_origen); 
@@ -183,6 +192,8 @@ void mov_out(char* registro_origen) {
         return; // Hubo SEG_FAULT, cortamos la ejecución
     }
     dir_fisica = (uint32_t)resultado_traduccion;
+
+    loguear_escritura_lectura("ESCRIBIR", dir_fisica, registro_origen);
 
     log_info(logger, "Execute MOV_OUT: Escribiendo el valor %d (%d bytes) en la Dir Física %d", 
              valor_a_escribir, bytes_a_escribir, dir_fisica);
@@ -208,6 +219,7 @@ void mov_out(char* registro_origen) {
 }
 
 void sum(char* registro_destino, char* registro_origen) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "SUM", registro_destino, registro_origen);
     uint32_t valor_destino = leer_registro(registro_destino);
     uint32_t valor_origen = leer_registro(registro_origen);
 
@@ -220,6 +232,7 @@ void sum(char* registro_destino, char* registro_origen) {
 }
 
 void sub(char* registro_destino, char* registro_origen) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "SUB", registro_destino, registro_origen);
     uint32_t valor_destino = leer_registro(registro_destino);
     uint32_t valor_origen = leer_registro(registro_origen);
 
@@ -231,18 +244,8 @@ void sub(char* registro_destino, char* registro_origen) {
     aumentar_pc();
 }
 
-void copy_mem(char* registro_tamanio) {
-    uint32_t tamanio = leer_registro(registro_tamanio);
-
-    uint32_t dir_origen = leer_registro("SI");
-    uint32_t dir_destino = leer_registro("DI");
-
-    // comunicacion con kernel
-
-    aumentar_pc();
-}
-
 void jnz(char* registro, char* instruccion) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "JNZ", registro, instruccion);
     uint32_t num_instruccion = (uint32_t) atoi(instruccion);
     uint32_t valor_registro = leer_registro(registro);
 
@@ -261,6 +264,7 @@ void jnz(char* registro, char* instruccion) {
 }
 
 void copy_mem(char* registro_tamanio) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "COPY_MEM", registro_tamanio);
     // 1. Averiguamos cuántos bytes copiar leyendo el contenido del registro pasado por parámetro
     uint32_t bytes_a_copiar = leer_registro(registro_tamanio);
     
@@ -275,9 +279,12 @@ void copy_mem(char* registro_tamanio) {
     if (resultado_origen == -1) return; // SEG FAULT en lectura
     dir_fisica_origen = (uint32_t)resultado_origen;
 
+    loguear_escritura_lectura("LEER", dir_fisica_origen, "SI");
+
     int resultado_destino = obtener_direccion_fisica(dir_logica_destino, bytes_a_copiar);
     if (resultado_destino == -1) return; // SEG FAULT en escritura
     dir_fisica_destino = (uint32_t)resultado_destino;
+    loguear_escritura_lectura("ESCRIBIR", dir_fisica_destino, "DI");
 
     log_info(logger, "Execute COPY_MEM: Copiando %d bytes desde la Dir Física %d hacia la Dir Física %d", 
              bytes_a_copiar, dir_fisica_origen, dir_fisica_destino);

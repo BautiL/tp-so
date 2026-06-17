@@ -10,7 +10,8 @@
 #include "cpu.h"
 
 logger = NULL;
-
+char* id = NULL;
+char* config_name = NULL;
 // FDs de servidores
 int fd_kernel_scheduler = -1;
 int fd_kernel_memory = -1;
@@ -116,10 +117,11 @@ t_pcb* deserializar_pcb(t_buffer* buffer) {
 
 int main(int argc, char* argv[]) {
     saludar("cpu");
-
+    config_name = argv[1];
+    id = argv[2];
     // Asegurate de que logger sea global si lo usás en fetch.c
     logger = log_create("cpu.log", "CPU", 1, LOG_LEVEL_INFO);
-    t_config* config = config_create("../src/cpu.config");
+    t_config* config = config_create(config_name);
 
     if (config == NULL) {
         log_error(logger, "No se pudo leer el archivo de configuración");

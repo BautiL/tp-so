@@ -12,7 +12,8 @@ pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
 void* manejar_interrupt(void* arg) {
     while (1) {
         op_code operacion = recibir_operacion(fd_kernel_scheduler);
-        
+        log_warning(logger, "## Interrupción recibida");
+
         if (operacion == FIN_DE_QUANTUM) {
             t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
             uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
