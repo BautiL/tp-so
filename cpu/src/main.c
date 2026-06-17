@@ -140,7 +140,7 @@ int main(int argc, char* argv[]) {
         // 1. Esperamos que el Kernel nos despache un proceso
         op_code operacion_kernel = recibir_operacion(fd_kernel_scheduler);
         
-        if (operacion_kernel == DESPACHO_PROCESO) {
+        if (operacion_kernel == EJECUTAR_PROCESO) {
             t_buffer* buffer_kernel = recibir_buffer(fd_kernel_scheduler);
             uint32_t pid_recibido = extraer_uint32_del_buffer(buffer_kernel);
             eliminar_buffer(buffer_kernel);
