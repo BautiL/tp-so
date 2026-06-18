@@ -1,3 +1,5 @@
+#include "operaciones.h"
+
 void escribir(int dir_fisica, int datos[]) {
     int i = 0;
     while(datos[i] != -1) {

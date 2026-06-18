@@ -21,27 +21,38 @@ typedef enum {
     HANDSHAKE_SWAP = 6,
     HANDSHAKE_OK = 7,
 
+   // Memory
     LECTURA_MEMORIA = 8,
-    LECTURA_OK= 9,
+    LECTURA_OK = 9,
     ESCRITURA_MEMORIA = 10,
+    ESCRITURA_OK=11,
 
-    //Para IO
-    EJECUTAR_IO = 11,
-    IO_FINALIZO = 12,
-    //Para KernelScheduler
-    PROCESS_EXIT = 13,
-    MEMORIA_CORRUPTA= 14,
-    EJECUTAR_PROCESO=15,
-    //interrupciones
-    INTERRUPCION_FIN_DE_QUANTUM = 16,
-    INTERRUPCION_DESALOJO_POR_PRIORIDAD=17,
-    INTERRUPCION_DESALOJO_POR_COMPACTACION=18,
-    //Syscall
-    SYSCALL = 19, // El paquete de la syscal debe ser [codOp][Syscall][Datos_necesarios]
-    //Respuesta Interrupcion
-    PROCESO_DESALOJADO=20, 
+    //IO
+    EJECUTAR_IO = 12,
+    IO_FINALIZO = 13,
     
-    SOLICITUD=21
+    //Kernel_Scheduler
+    PROCESS_EXIT = 14,
+    MEMORIA_CORRUPTA= 15,
+    EJECUTAR_PROCESO=16,
+    SOLICITUD=17,
+    
+    //interrupciones
+    INTERRUPCION_FIN_DE_QUANTUM = 18,
+    INTERRUPCION_DESALOJO_POR_PRIORIDAD=19,
+    INTERRUPCION_DESALOJO_POR_COMPACTACION=20,
+    
+    //Syscall
+    SYSCALL = 21, // El paquete de la syscal debe ser [codOp][Syscall][Datos_necesarios]
+    
+    //Respuesta Interrupcion
+    PROCESO_DESALOJADO=22, 
+
+    //para/de kernelMemory
+    SOLICITUD_INSTRUCCION=23,
+    ACTUALIZAR_CONTEXTO=24,
+    CONTEXTO_ACTUALIZADO_OK=25,
+    CONTEXTO_EJECUCION=26
 
 } op_code;
 
@@ -142,5 +153,9 @@ void eliminar_buffer(t_buffer* buffer);
 int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger);
 
 char* recibir_string(int socket);
+
+uint32_t extraer_uint32_del_buffer(t_buffer* buffer);
+
+op_code recibir_operacion(int socket_cliente);
 
 #endif /* UTILS_SOCKETS_H_ */

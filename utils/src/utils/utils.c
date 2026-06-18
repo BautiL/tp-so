@@ -253,3 +253,21 @@ char* recibir_string(int socket) {
     texto[tamanio] = '\0';
     return texto;
 }
+
+uint32_t extraer_uint32_del_buffer(t_buffer* buffer) {
+    uint32_t valor;
+    // Usamos tu función genérica indicando que queremos sacar 4 bytes
+    extraer_de_buffer(buffer, &valor, sizeof(uint32_t));
+    return valor;
+}
+
+op_code recibir_operacion(int socket_cliente) {
+    op_code cod_op;
+    // Recibimos solo el int que representa la operación
+    if (recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) > 0) {
+        return cod_op;
+    } else {
+        close(socket_cliente);
+        return -1; // Retornamos -1 si el cliente se desconectó o hubo un error
+    }
+}

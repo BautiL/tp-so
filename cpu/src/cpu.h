@@ -1,0 +1,23 @@
+#ifndef CPU_H_
+#define CPU_H_
+
+#include <utils/hello.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <commons/log.h>
+#include <commons/config.h>
+#include <utils/utils.h>
+#include "fetch/fetch.h"
+#include "check_interrupt/check.h"
+#include "instrucciones/instrucciones.h"
+
+extern logger;
+
+extern int fd_kernel_scheduler;
+extern int fd_kernel_memory;
+extern int fd_memory_stick;
+
+extern uint32_t tam_max_segmento;
+extern t_pcb* pcb_actual;
+
+#endif
