@@ -8,6 +8,7 @@
 #include <pthread.h>
 
 int pid_counter = 1;
+int usar_quantum = 0;
 
 t_pcb* crear_pcb(int pid, int prioridad){
     t_pcb* pcb = malloc(sizeof(t_pcb));
@@ -93,29 +94,70 @@ static t_cpu* obtener_cpu_libre(){
     return cpu;
 }
 
-static t_pcb* seleccionar_fifo(void){
-
-    t_pcb* pcb = NULL;
-
-    pthread_mutex_lock(&mutex_ready);
-
-    if(!list_is_empty(estado_ready->procesos)){
-        pcb = list_get(estado_ready->procesos,0);
+static t_pcb* obtener_primero_de_cola_ready(t_list* cola){
+    if(list_is_empty(cola)){
+        return NULL;
     }
+    t_pcb* pcb=list_get(cola,0);
+    return pcb;
+}
 
+static t_pcb* seleccionar_fifo_en_cola(t_list* cola){
+    usar_quantum = 0;
+    return obtener_primero_de_cola_ready(cola);
+}
+
+static t_pcb* seleccionar_rr_en_cola(t_list* cola){
+    usar_quantum = 1;
+    return obtener_primero_de_cola_ready(cola);
+}
+
+static t_pcb* seleccionar_fifo(void){
+    usar_quantum=0;
+
+    t_pcb* pcb;
+    pthread_mutex_lock(&mutex_ready);
+    pcb = obtener_primero_de_cola_ready(estado_ready->procesos);
     pthread_mutex_unlock(&mutex_ready);
-
     return pcb;
 }
 
 static t_pcb* seleccionar_rr(void) {
     // RR reutiliza FIFO; el cambio real esta en el post-dispatch.
-    return seleccionar_fifo();
+    usar_quantum = 1;
+    //FIFO
+    t_pcb* pcb;
+    pthread_mutex_lock(&mutex_ready);
+    pcb = obtener_primero_de_cola_ready(estado_ready->procesos);
+    pthread_mutex_unlock(&mutex_ready);
+    return pcb;
 }
 
 static t_pcb* seleccionar_multinivel(void) {
-    // Placeholder minimo para el futuro: hoy reutiliza FIFO.
-    return seleccionar_fifo();
+    t_pcb* pcb = NULL;
+
+    pthread_mutex_lock(&mutex_ready);
+
+    if (estado_ready->colas_prioridad != NULL) {
+        for (int i = 0; i < list_size(estado_ready->colas_prioridad); i++) {
+            t_cola_prioridad* cola_prioridad = list_get(estado_ready->colas_prioridad, i);
+
+            if (cola_prioridad != NULL && !list_is_empty(cola_prioridad->procesos)) {
+                if(cola_prioridad->algoritmoDeLaCola == FIFO){
+                    pcb = seleccionar_fifo_en_cola(cola_prioridad->procesos);
+                    break;
+                }else{
+                    pcb = seleccionar_rr_en_cola(cola_prioridad->procesos);
+                    break;
+                }
+                break;
+            }
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_ready);
+
+    return pcb;
 }
 
 t_pcb* seleccionar_siguiente_proceso(void) {
@@ -141,13 +183,6 @@ void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
     log_info(logger, "## (%d) Enviado a CPU %d", pcb->pid, cpu_socket);
 }
 
-static void enviar_interrupcion_fin_cuanto(t_cpu* cpu, int pid) {
-    t_paquete* paquete = crear_paquete(FIN_DE_QUANTUM);
-    agregar_a_paquete(paquete, &pid, sizeof(int));
-    enviar_paquete(paquete, cpu->socket);
-    eliminar_paquete(paquete);
-}
-
 static void* temporizador_rr(void* arg) {
     t_quantum_args* data = arg;
 
@@ -156,7 +191,7 @@ static void* temporizador_rr(void* arg) {
     }
 
     if (data->cpu->pid_ejecutando == data->pid) {
-        enviar_interrupcion_fin_cuanto(data->cpu, data->pid);
+        enviar_interrupcion(data->cpu, data->pid, INTERRUPCION_FIN_DE_QUANTUM);
     }
 
     free(data);
@@ -214,11 +249,11 @@ void* planificador_corto_plazo(void* arg){
 
         mover_ready_a_exec(pcb);
 
-        cpu->pcb_ejecutando = pcb->pid;
+        cpu->pid_ejecutando = pcb->pid;
 
         enviar_proceso_a_cpu(cpu->socket,pcb);
 
-        if(algoritmo_actual == RR){
+        if(usar_quantum==1){
             iniciar_quantum(cpu, pcb->pid);
         }
     }
@@ -324,7 +359,9 @@ void* gestionar_io(void* arg){
         io->libre = false;
         pthread_mutex_unlock(mutex_io);
 
-           t_paquete* a_enviar =  crear_paquete(EJECUTAR_IO);
+        pcb->socket_io_asignada = io->socket;
+
+        t_paquete* a_enviar =  crear_paquete(EJECUTAR_IO);
         agregar_a_paquete(a_enviar, &(pcb->pid), sizeof(int));
         switch (tipo)
         {
@@ -339,11 +376,14 @@ void* gestionar_io(void* arg){
             eliminar_paquete(a_enviar);
             break;
         case IO_STDOUT:
-            int size= strlen(pcb->cadena_Bytes)+1;
-            agregar_a_paquete(a_enviar, &size, sizeof(int));
-            agregar_a_paquete(a_enviar, pcb->cadena_Bytes, size);
-            enviar_paquete(a_enviar, io->socket);
+            t_paquete* memoria= crear_paquete(LECTURA_MEMORIA);
+            agregar_a_paquete(memoria, &(pcb->pid), sizeof(int)); //[pid][direccion][cantidadBytes]
+            agregar_a_paquete(memoria,&(pcb->registro_direccion_fisica), sizeof(uint32_t));
+            agregar_a_paquete(memoria, &(pcb->cantidad_de_Bytes), sizeof(int));
+            enviar_paquete(memoria, fd_cliente_kernel_Memory);
+            
             eliminar_paquete(a_enviar);
+            eliminar_paquete(memoria);
             break;
         default:
             break;
@@ -374,13 +414,45 @@ void inicializarGestionDeBlockeadosPorIO(){
 }
 
 void finalizar_proceso(int pid) {
+    
+    t_pcb* pcb = NULL;
 
-    printf("Finalizando proceso %d\n", pid);
+    for (int i = 0; i < list_size(estado_exec->procesos); i++) {
+        t_pcb* actual = list_get(estado_exec->procesos, i);
 
+        if (actual != NULL && actual->pid == pid) {
+            pcb = actual;
+            break;
+        }
+    }
+
+    if (pcb == NULL) {
+        log_warning(logger, "No se encontro el PCB en EXEC para el PID %d", pid);
+        return;
+    }
+    
+    mover_exec_a_exit(pcb);
 }
 
 void liberar_cpu(int socket_cpu) {
+    bool cpu_encontrada = false;
 
-    printf("Liberando CPU %d\n", socket_cpu);
+    pthread_mutex_lock(&mutex_cpus);
 
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        t_cpu* cpu = list_get(lista_cpus, i);
+
+        if (cpu != NULL && cpu->socket == socket_cpu) {
+            cpu->libre = true;
+            cpu->pid_ejecutando = -1;
+            cpu_encontrada = true;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_cpus);
+
+    if (cpu_encontrada) {
+        sem_post(&cpus_libres);
+    }
 }

@@ -25,7 +25,7 @@ void inicializarGestionDeBlockeadosPorIO(void);
 //Planificador largo plazo
 void inicializarPlanificadorLargoPlazo(void);
 //Planificador corto plazo
-void inici
+void inicializarPlanificadorCortoPlazo(void);
 
 //UTILS
 t_list* obtener_lista_io(tipo_io tipo);

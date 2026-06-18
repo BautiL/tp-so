@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include<commons/collections/list.h>
 #include "pcb.h"
+
+extern int fd_cliente_kernel_Memory;
 typedef struct {
     int socket;
 } t_args;

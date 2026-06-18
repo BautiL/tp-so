@@ -1,5 +1,5 @@
 #include "estados.h"
-#include "globals.h"
+
 t_estado *estado_new = NULL;
 t_estado *estado_ready = NULL;
 t_estado *estado_exec = NULL;
@@ -24,6 +24,7 @@ static t_estado* crear_estado(estado_proceso nombre) {
 
     estado->estado = nombre;
     estado->procesos = list_create();
+    estado->colas_prioridad = NULL;
 
     if (estado->procesos == NULL) {
         free(estado);
@@ -73,6 +74,25 @@ static char* estado_a_string(estado_proceso estado){
     }
 }
 
+static t_cola_prioridad* obtener_cola_ready_por_prioridad(int prioridad){
+
+    if(algoritmo_actual != MULTINIVEL){
+        return NULL;
+    }
+
+    if(estado_ready->colas_prioridad == NULL){
+        return NULL;
+    }
+
+    if(prioridad < 0 || prioridad >= cantidad_colas){
+        return NULL;
+    }
+
+    return list_get(estado_ready->colas_prioridad,prioridad);
+}
+
+
+
 static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_destino) {
     if (proceso == NULL || cola_origen == NULL || cola_destino == NULL){
         return;
@@ -87,7 +107,18 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
 
     //Sacamos el proceso de la cola origen
     pthread_mutex_lock(mutex_origen);
-    list_remove_element(cola_origen->procesos,proceso);
+    if (algoritmo_actual == MULTINIVEL && cola_origen->estado == READY){
+        t_cola_prioridad* cola= obtener_cola_ready_por_prioridad(proceso->prioridad);
+        if (cola== NULL)
+        {
+            log_error(logger, "prioridad invalida : %d", proceso->prioridad);
+            abort();
+        }
+        
+        list_remove_element(cola->procesos, proceso);
+    }else{
+        list_remove_element(cola_origen->procesos,proceso);
+    }
     pthread_mutex_unlock(mutex_origen);
 
     
@@ -96,10 +127,31 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
 
     //Agregamos el proceso a la cola destino
     pthread_mutex_lock(mutex_destino);
-    list_add(cola_destino->procesos,proceso);
+     if (algoritmo_actual == MULTINIVEL &&cola_destino->estado == READY) {
+        t_cola_prioridad* cola =obtener_cola_ready_por_prioridad(proceso->prioridad);
+         if (cola == NULL) {
+            log_error(logger,"Prioridad invalida: %d",proceso->prioridad);
+            abort();
+        }
+        list_add(cola->procesos,proceso);
+     }else{
+        list_add(cola_destino->procesos,proceso);
+     }
     pthread_mutex_unlock(mutex_destino);
+    log_info(logger, "## (%d) Pasa del estado %s al estado %s",proceso->pid, estado_a_string(cola_origen->estado), estado_a_string(cola_destino->estado));
+}
 
-        log_info(logger, "## (%d) Pasa del estado %s al estado %s",proceso->pid, estado_a_string(cola_origen->estado), estado_a_string(cola_destino->estado));
+void inicializar_colas_multinivel(){
+    estado_ready->colas_prioridad=list_create();
+    for(int i = 0; i<cantidad_colas; i++){
+        t_cola_prioridad* cola = malloc(sizeof(t_cola_prioridad));
+
+        cola->prioridadDeLaCola = i;
+        cola->algoritmoDeLaCola = string_a_algoritmo(queues_algorithms[i]);
+        cola->procesos = list_create();
+
+        list_add(estado_ready->colas_prioridad, cola);
+    }
 }
 
 void inicializar_Estados_y_Semaforos(void) {
@@ -111,6 +163,10 @@ void inicializar_Estados_y_Semaforos(void) {
     sem_init(&procesosBlockeados,0, 0);
     sem_init(&procesosEnReady,0, 0);
     sem_init(&procesosEnNew,0,0);
+
+    if(algoritmo_actual == MULTINIVEL){
+        inicializar_colas_multinivel();
+    }
 }
 
 /*
@@ -131,16 +187,6 @@ void agregar_a_new(t_pcb *proceso){
     pthread_mutex_unlock(&mutex_new);
     sem_post(&procesosEnNew);
     log_info(logger,"## (%d) Pasa al estado NEW", proceso->pid);
-}
-
-void agregar_a_ready(t_pcb * proceso){
-    estado_proceso estadoAnterior = proceso->estado;
-    proceso->estado = READY;
-    pthread_mutex_lock(&mutex_ready);
-    list_add(estado_ready->procesos, proceso);
-    pthread_mutex_unlock(&mutex_ready);
-    sem_post(&procesosEnReady);
-    log_info(logger,"## (%d) Pasa del estado %s al estado READY", proceso->pid ,estado_a_string(estadoAnterior));
 }
 
 void mover_new_a_ready(t_pcb* proceso) {
@@ -192,10 +238,26 @@ void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen)
 
 void mover_todos_a_exit(t_estado* estado){
     pthread_mutex_t* mutex = obtener_mutex_de_estado(estado->estado);
+
     pthread_mutex_lock(mutex);
-    while(!list_is_empty(estado->procesos)){
-        t_pcb* pcb = list_remove(estado->procesos,0);
-        mover_a_exit_desde_estado(pcb,estado->estado);
+
+    if(estado->estado == READY && algoritmo_actual == MULTINIVEL)
+    {
+        for(int i = 0; i < list_size(estado->colas_prioridad); i++){
+            t_cola_prioridad* cola =list_get(estado->colas_prioridad, i);
+
+            while(!list_is_empty(cola->procesos)){
+                t_pcb* pcb =list_remove(cola->procesos,0);
+                mover_a_exit_desde_estado(pcb,estado->estado);
+            }
+        }
+    }
+    else
+    {
+        while(!list_is_empty(estado->procesos)){
+            t_pcb* pcb = list_remove(estado->procesos,0);
+            mover_a_exit_desde_estado(pcb,estado->estado);
+        }
     }
     pthread_mutex_unlock(mutex);
 }

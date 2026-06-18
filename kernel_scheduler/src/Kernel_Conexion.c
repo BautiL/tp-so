@@ -79,10 +79,26 @@ void* escuchar_kernel_memory(void* arg){
             break;
         }
         switch(cod_op){
-            case MEMORIA_CORRUPTA:
+            case MEMORIA_CORRUPTA:{
                 bsod_activado = true;
                 manejar_bsod();
                 break;
+            }
+            case LECTURA_OK:{
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                
+                int pid;
+                memcpy(&pid, buffer->stream, sizeof(int));
+                t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+                
+                t_paquete* paquete = crear_paquete(EJECUTAR_IO);
+                agregar_a_paquete(paquete,buffer->stream,buffer->size);
+
+                enviar_paquete(paquete, pcb->socket_io_asignada);
+                eliminar_paquete(paquete);
+                destruir_buffer(buffer);
+                break;
+            }
             default:
                 log_warning(logger,"Operacion desconocida de Memory");
                 break;
@@ -125,11 +141,10 @@ void iniciar_servidor_Kernel(t_config* config){
     }
 }
 // ===================== Helpers internos =====================
-static t_pcb* buscar_pcb_block_por_pid(int pid){
+static t_pcb* buscar_pcb_por_pid(int pid, t_estado* estado){
     t_pcb* pcb = NULL;
-    pthread_mutex_lock(&mutex_block);
-    for(int i = 0; i < list_size(estado_block->procesos); i++){
-        t_pcb* actual =list_get(estado_block->procesos,i);
+    for(int i = 0; i < list_size(estado->procesos); i++){
+        t_pcb* actual =list_get(estado->procesos,i);
 
         if(actual == NULL){
             continue;
@@ -139,8 +154,15 @@ static t_pcb* buscar_pcb_block_por_pid(int pid){
             break;
         }
     }
-    pthread_mutex_unlock(&mutex_block);
     return pcb;
+}
+
+static t_pcb* buscar_pcb_block_por_pid(int pid){
+    return buscar_pcb_por_pid(pid, estado_block);
+}
+
+static t_pcb* buscar_pcb_exec_por_pid(int pid){
+    return buscar_pcb_por_pid(pid, estado_exec);
 }
 
 static t_io* buscar_io_por_socket(t_list* listaIO, int socket_io){
@@ -155,20 +177,40 @@ static t_io* buscar_io_por_socket(t_list* listaIO, int socket_io){
     return NULL;
 }
 
+static t_cpu* buscar_cpu_por_socket(int socket_cpu){
+    for(int i= 0 ; i < list_size(lista_cpus); i++){
+        t_cpu* cpu = list_get(lista_cpus, i);
+
+        if (cpu != NULL && cpu->socket == socket_cpu)
+        {
+            return cpu;
+        }
+    }
+    return NULL;
+}
+
+static void eliminar_cpu(t_cpu* cpu){
+    pthread_mutex_lock(&mutex_cpus);
+    bool removida = list_remove_element(lista_cpus,cpu);
+    pthread_mutex_unlock(&mutex_cpus);
+
+    if(removida){
+        close(cpu->socket);
+        free(cpu);
+    }
+}
+
 static void liberar_io(tipo_io tipo,int socket_io){
 
     pthread_mutex_t* mutex = obtener_mutex_io(tipo);
     t_list* lista_io = obtener_lista_io(tipo);
     sem_t* sem_io = obtener_sem_io(tipo);
 
-    pthread_mutex_lock(mutex);
-
     t_io* io =  obtener_io_por_socket(lista_io,socket_io);
-    
+    pthread_mutex_lock(mutex);
     if(io != NULL){
         io->libre = true;
     }
-
     pthread_mutex_unlock(mutex);
     sem_post(sem_io);
 }
@@ -176,10 +218,12 @@ static void liberar_io(tipo_io tipo,int socket_io){
 static void limpiarPcb(t_pcb *pcb){
     free(pcb->cadena_Bytes); 
     pcb->cadena_Bytes= NULL;
+    pcb->registro_direccion_fisica = 0;
     pcb->cantidad_de_Bytes = 0;
     pcb->milisegundos = 0;
     pcb->tipo_de_io = IO_NINGUNA;
     pcb->estado_de_bloqueo = NO_BLOCK;
+    pcb->socket_io_asignada = -1;
 }
 
 static void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
@@ -191,12 +235,16 @@ static void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
             char* bytes =malloc(cantidadDeBytes);
             extraer_de_buffer(buffer,bytes,cantidadDeBytes);
 
-            /*
-                mandar a memoria
-            */
 
+            t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
+            agregar_a_paquete(paquete,&(pcb->registro_direccion_fisica),sizeof(uint32_t));
+            agregar_a_paquete(paquete, &cantidadDeBytes, sizeof(int));
+            agregar_a_paquete(paquete, bytes,cantidadDeBytes);
+            
+            enviar_paquete(paquete, fd_cliente_kernel_Memory);
+            
             free(bytes);
-
+            eliminar_paquete(paquete);
             break;
         }
         case IO_SLEEP:
@@ -230,6 +278,13 @@ static void manejar_fin_io(t_pcb *pcb, int socket_cliente,t_buffer* buffer){
     procesar_respuesta_io(pcb, buffer);
 
     finalizar_io_pcb(pcb);
+}
+
+static void enviar_interrupcion(t_cpu* cpu, int pid,op_code code) {
+    t_paquete* paquete = crear_paquete(code);
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    enviar_paquete(paquete, cpu->socket);
+    eliminar_paquete(paquete);
 }
 
 // ===================== Atencion de clientes =====================
@@ -283,7 +338,7 @@ static void handle_fin_io(int socket_cliente){
             {
                 log_error(logger, "No se encontro el pcb para el pid %d", pid);
                 eliminar_buffer(buffer);
-                break;
+                return;
             }
             manejar_fin_io(pcb, socket_cliente, buffer);
             eliminar_buffer(buffer);
@@ -306,6 +361,35 @@ static void handle_handshake_cpu(int socket_cliente){
             sem_post(&cpus_libres); 
 }
 
+static void handle_proceso_desalojado(int socket_cliente){
+    t_buffer* buffer = recibir_buffer(socket_cliente);
+
+    int pid = extraer_int_del_buffer(buffer);
+    t_motivo_desalojo motivo = extraer_int_del_buffer(buffer);
+
+    switch (motivo)
+    {
+    case DESALOJO_POR_FIN_DE_QUANTUM:{
+        t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
+        t_cpu* cpu = buscar_cpu_por_socket(socket_cliente);
+
+        mover_exec_a_ready(pcb);
+        liberar_cpu(cpu);
+        eliminar_buffer(buffer);
+        break;
+    }
+    case DESALOJO_POR_PRIORIDAD:{
+        //TODO
+        break;
+    }
+    case DESALOJO_POR_COMPACTACION:{
+        //TODO
+        break;
+    }
+    default:
+        break;
+    }
+}
 
 void *atender_cliente(void* args){
     
@@ -321,6 +405,19 @@ void *atender_cliente(void* args){
         if(recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0 ){
             log_warning(logger, "Un modulo se desconectó.");
             //Eliminar de la lista de io si se desconecta una io. TODO
+            t_cpu* cpu = buscar_cpu_por_socket(socket_cliente);
+            if (cpu != NULL)
+            {
+                if (cpu->pid_ejecutando != -1)
+                {
+                    t_pcb * pcb = buscar_pcb_exec_por_pid(cpu->pid_ejecutando);
+                    if (pcb!= NULL)
+                    {
+                        mover_exec_a_ready(pcb);
+                    }
+                }
+                eliminar_cpu(cpu);
+            }
             break;
         }
 
@@ -336,6 +433,10 @@ void *atender_cliente(void* args){
             }
             case IO_FINALIZO:{
                 handle_fin_io(socket_cliente);
+                break;
+            }
+            case PROCESO_DESALOJADO:{
+                handle_proceso_desalojado(socket_cliente);
                 break;
             }
             case PROCESS_EXIT: {

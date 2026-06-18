@@ -7,12 +7,22 @@
 #include <commons/collections/list.h>
 #include <semaphore.h>
 #include "pcb.h"
-
+#include "globals.h"
 typedef struct estado
 {
     estado_proceso estado;
+    //FIFO Y RR
     t_list* procesos;
+    //CMN
+    t_list* colas_prioridad;
+
 }t_estado;
+
+typedef struct {
+    int prioridadDeLaCola;
+    t_algoritmo_planificacion algoritmoDeLaCola;
+    t_list* procesos;
+}t_cola_prioridad;
 
 extern t_estado *estado_new;
 extern t_estado *estado_ready;
@@ -33,8 +43,6 @@ extern sem_t procesosEnNew;
 void inicializar_Estados_y_Semaforos(void);
 
 void agregar_a_new(t_pcb *proceso);
-
-void agregar_a_ready(t_pcb *proceso);
 
 //NEW->READY
 void mover_new_a_ready(t_pcb* proceso);

@@ -22,22 +22,34 @@ typedef enum {
     HANDSHAKE_OK = 7,
 
     LECTURA_MEMORIA = 8,
-    ESCRITURA_MEMORIA = 9,
+    LECTURA_OK= 9,
+    ESCRITURA_MEMORIA = 10,
 
-     //Para IO
-    EJECUTAR_IO = 10,
-    IO_FINALIZO = 11,
+    //Para IO
+    EJECUTAR_IO = 11,
+    IO_FINALIZO = 12,
     //Para KernelScheduler
-    PROCESS_EXIT = 12,
-    MEMORIA_CORRUPTA= 13,
-    EJECUTAR_PROCESO=14,
-    FIN_DE_QUANTUM = 15,
-    SOLICITUD=16
+    PROCESS_EXIT = 13,
+    MEMORIA_CORRUPTA= 14,
+    EJECUTAR_PROCESO=15,
+    //interrupciones
+    INTERRUPCION_FIN_DE_QUANTUM = 16,
+    INTERRUPCION_DESALOJO_POR_PRIORIDAD=17,
+    INTERRUPCION_DESALOJO_POR_COMPACTACION=18,
+    //Syscall
+    SYSCALL = 19, // El paquete de la syscal debe ser [codOp][Syscall][Datos_necesarios]
+    //Respuesta Interrupcion
+    PROCESO_DESALOJADO=20, 
+    
+    SOLICITUD=21
 
 } op_code;
 
-typedef enum{}
-
+typedef enum{
+    DESALOJO_POR_FIN_DE_QUANTUM=1,
+    DESALOJO_POR_PRIORIDAD=2,
+    DESALOJO_POR_COMPACTACION=3
+} t_motivo_desalojo;
 typedef enum{
     MUTEX_CREATE=1,
     MUTEX_LOCK = 2,

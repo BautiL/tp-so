@@ -24,11 +24,14 @@ typedef struct {
     int prioridad;
     int prioridad_original;
 //========Para IO============    
-    int cantidad_de_Bytes; //paara stddout
+    int cantidad_de_Bytes; //paara stddin
+    uint32_t registro_direccion_fisica;//Direccion fisica
     int milisegundos;//para sleep
     char* cadena_Bytes; //para stdout
-    tipo_io tipo_de_io;//agregar en cpu, a la par de los atributos (Ejemplo, si cpu agrega milisegundos, tipo_io debe ser SLEEP))
+
+    tipo_io tipo_de_io;//agregar al momento de la syscall de cpu, a la par de los atributos (Ejemplo, si cpu agrega milisegundos, tipo_io debe ser SLEEP)
     t_estado_block estado_de_bloqueo;
+    int socket_io_asignada; 
 
     estado_proceso estado;
 } t_pcb;
