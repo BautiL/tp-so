@@ -10,30 +10,62 @@ t_log* logger_stick;
 void* espacio_memoria; // bytes reales
 
 void atender_peticion_cpu(int socket_cliente, t_log* logger) {
-    op_code cod_op;
+    op_code cod_op = recibir_operacion(socket_cliente);
     
-    // Recibimos la petición
-    if (recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) <= 0) {
-        log_warning(logger, "Una CPU se desconectó.");
-        close(socket_cliente);
+    if (cod_op == -1) {
+        log_warning(logger, "Un cliente se desconectó.");
         return;
     }
 
     switch (cod_op) {
         case HANDSHAKE_CPU:
             log_info(logger, "Nueva CPU conectada al Memory Stick!");
-            // Le podemos responder un HANDSHAKE_OK
+            // Responder OK...
             break;
 
-        case LECTURA_MEMORIA:
-            // Lógica para leer de 'espacio_memoria' usando un offset
-            log_info(logger, "Petición de lectura recibida");
-            break;
+        case LECTURA_MEMORIA: {
+            t_buffer* buffer = recibir_buffer(socket_cliente);
+            uint32_t dir_fisica = extraer_uint32_del_buffer(buffer);
+            uint32_t tamanio = extraer_uint32_del_buffer(buffer);
+            destruir_buffer(buffer);
 
-        case ESCRITURA_MEMORIA:
-            // Lógica para escribir en 'espacio_memoria'
-            log_info(logger, "Petición de escritura recibida");
+            log_info(logger, "Lectura: %d bytes en Dir %d", tamanio, dir_fisica);
+
+            // 1. Leemos de nuestra RAM simulada
+            void* datos = leer(dir_fisica, tamanio);
+
+            // 2. Le mandamos los datos a la CPU
+            t_paquete* paquete_rta = crear_paquete(LECTURA_OK);
+            agregar_a_paquete(paquete_rta, datos, tamanio);
+            enviar_paquete(paquete_rta, socket_cliente);
+            eliminar_paquete(paquete_rta);
+
+            free(datos); // Limpiamos el buffer temporal
             break;
+        }
+
+        case ESCRITURA_MEMORIA: {
+            t_buffer* buffer = recibir_buffer(socket_cliente);
+            uint32_t dir_fisica = extraer_uint32_del_buffer(buffer);
+            uint32_t tamanio = extraer_uint32_del_buffer(buffer);
+            
+            // Extraemos los datos crudos
+            void* datos_a_escribir = malloc(tamanio);
+            extraer_de_buffer(buffer, datos_a_escribir, tamanio);
+            destruir_buffer(buffer);
+
+            log_info(logger, "Escritura: %d bytes en Dir %d", tamanio, dir_fisica);
+
+            // 1. Escribimos en nuestra RAM simulada
+            escribir(dir_fisica, datos_a_escribir, tamanio);
+            free(datos_a_escribir);
+
+            // 2. Le avisamos a la CPU que todo salió bien
+            t_paquete* paquete_rta = crear_paquete(ESCRITURA_OK);
+            enviar_paquete(paquete_rta, socket_cliente);
+            eliminar_paquete(paquete_rta);
+            break;
+        }
 
         default:
             log_warning(logger, "Operación desconocida");
@@ -42,12 +74,19 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
 }
 
 int main(int argc, char* argv[]) {
+    // CHEQUEO DE SEGURIDAD VITAL: Si no le pasan el tamaño, argv[2] explota.
+    if (argc < 3) {
+        printf("Error: Faltan argumentos. Uso: ./memory_stick [Config] [Tamaño]\n");
+        return EXIT_FAILURE;
+    }
+
     saludar("memory_stick");
-    // 1. Inicialización básica
     t_log* logger = log_create("stick.log", "MEMORY_STICK", 1, LOG_LEVEL_INFO);
-    t_config* config = config_create("../src/stick.config");
+    t_config* config = config_create(argv[1]); // Mejor usar el argumento
+    
     int tamanio = atoi(argv[2]);
     espacio_memoria = malloc(tamanio);
+    memset(espacio_memoria, 0, tamanio); // Llenamos la memoria de ceros al arrancar
 
     // 2. PASO A: Conectarse al Kernel Memory (Cliente)
     char* ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
@@ -60,25 +99,15 @@ int main(int argc, char* argv[]) {
         log_info(logger, "Handshake enviado al Kernel Memory.");
     }
 
-    // 3. PASO B: Esperar a la CPU (Servidor)
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
-    log_info(logger, "Esperando a la CPU...");
+    log_info(logger, "Memory Stick iniciado con %d bytes. Esperando clientes...", tamanio);
 
-    int fd_cpu = esperar_cliente(fd_servidor);
-    if (fd_cpu != -1) {
-        op_code id_recibido;
-        recv(fd_cpu, &id_recibido, sizeof(op_code), MSG_WAITALL);
-        
-        if (id_recibido == HANDSHAKE_CPU) {
-            log_info(logger, "¡CPU conectada con éxito!");
-            // Opcional: responder con un OK
-            int ok = 1;
-            send(fd_cpu, &ok, sizeof(int), 0);
-        }
-    }
+    // DEJAMOS ATRAPADO AL HILO ACÁ: Atendiendo múltiples CPUs y al Kernel a la vez
+    iniciar_multiplexacion(fd_servidor, logger, atender_peticion_cpu);
 
-    // 4. Limpieza final
+    // El programa solo llega acá si se corta la multiplexación
+    free(espacio_memoria);
     log_destroy(logger);
     config_destroy(config);
     return 0;

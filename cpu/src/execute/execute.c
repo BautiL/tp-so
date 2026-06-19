@@ -158,13 +158,13 @@ void mov_in(char* registro_destino) {
     agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
     agregar_a_paquete(paquete, &bytes_a_leer, sizeof(uint32_t));
     
-    enviar_paquete(paquete, fd_kernel_memory);
+    enviar_paquete(paquete, fd_memory_stick);
     eliminar_paquete(paquete);
 
     // 5. Recepción y guardado
-    op_code rta = recibir_operacion(fd_kernel_memory);
+    op_code rta = recibir_operacion(fd_memory_stick);
     if (rta == LECTURA_OK) {
-        t_buffer* buffer = recibir_buffer(fd_kernel_memory);
+        t_buffer* buffer = recibir_buffer(fd_memory_stick);
         
         uint32_t valor_leido = extraer_uint32_del_buffer(buffer); 
         eliminar_buffer(buffer);
@@ -204,11 +204,11 @@ void mov_out(char* registro_origen) {
     agregar_a_paquete(paquete, &bytes_a_escribir, sizeof(uint32_t));
     agregar_a_paquete(paquete, &valor_a_escribir, bytes_a_escribir); 
     
-    enviar_paquete(paquete, fd_kernel_memory);
+    enviar_paquete(paquete, fd_memory_stick);
     eliminar_paquete(paquete);
 
     // 5. Esperamos la confirmación (ACK) de la memoria
-    op_code rta = recibir_operacion(fd_kernel_memory);
+    op_code rta = recibir_operacion(fd_memory_stick);
     if (rta == ESCRITURA_OK) {
         log_info(logger, "MOV_OUT exitoso.");
     } else {
@@ -294,12 +294,12 @@ void copy_mem(char* registro_tamanio) {
     agregar_a_paquete(paquete_lectura, &dir_fisica_origen, sizeof(uint32_t));
     agregar_a_paquete(paquete_lectura, &bytes_a_copiar, sizeof(uint32_t));
     
-    enviar_paquete(paquete_lectura, fd_kernel_memory);
+    enviar_paquete(paquete_lectura, fd_memory_stick);
     eliminar_paquete(paquete_lectura);
 
-    op_code rta_lectura = recibir_operacion(fd_kernel_memory);
+    op_code rta_lectura = recibir_operacion(fd_memory_stick);
     if (rta_lectura == LECTURA_OK) {
-        t_buffer* buffer = recibir_buffer(fd_kernel_memory);
+        t_buffer* buffer = recibir_buffer(fd_memory_stick);
         
         // Reservamos un bloque de memoria temporal para guardar lo que llegó
         void* datos_temporales = malloc(bytes_a_copiar);
@@ -316,13 +316,13 @@ void copy_mem(char* registro_tamanio) {
         // Adjuntamos el bloque de memoria que acabamos de leer
         agregar_a_paquete(paquete_escritura, datos_temporales, bytes_a_copiar);
         
-        enviar_paquete(paquete_escritura, fd_kernel_memory);
+        enviar_paquete(paquete_escritura, fd_memory_stick);
         eliminar_paquete(paquete_escritura);
         
         // Ya lo metimos en el paquete, podemos liberar la caja temporal
         free(datos_temporales);
 
-        op_code rta_escritura = recibir_operacion(fd_kernel_memory);
+        op_code rta_escritura = recibir_operacion(fd_memory_stick);
         if (rta_escritura == ESCRITURA_OK) {
             log_info(logger, "COPY_MEM exitoso.");
         } else {
