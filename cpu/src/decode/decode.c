@@ -81,7 +81,7 @@ void decode(char* instruccion) {
     }
     else if(strcmp(instruccion_separada[0], "SLEEP") == 0) {
         if(chequear_cantidad(instruccion, 2)) {
-            uint32_t cantidad_sleep = atoi(instruccion_separada[1]);
+            int cantidad_sleep = atoi(instruccion_separada[1]);
             
             syscall_sleep_mem_free(cantidad_sleep, SLEEP);
         }
@@ -91,7 +91,7 @@ void decode(char* instruccion) {
     }
     else if(strcmp(instruccion_separada[0], "MEM_FREE") == 0) {
         if(chequear_cantidad(instruccion, 2)) {
-            uint32_t id_segmento = atoi(instruccion_separada[1]);
+            int id_segmento = atoi(instruccion_separada[1]);
             
             syscall_sleep_mem_free(id_segmento, MEM_FREE);
         }
@@ -153,8 +153,8 @@ void decode(char* instruccion) {
     }
     else if(strcmp(instruccion_separada[0], "MEM_ALLOC") == 0) {
         if(chequear_cantidad(instruccion, 3)) {
-            uint32_t id_segmento = atoi(instruccion_separada[1]);
-            uint32_t tamanio = atoi(instruccion_separada[1]);
+            int id_segmento = atoi(instruccion_separada[1]);
+            int tamanio = atoi(instruccion_separada[1]);
             
             syscall_mem_alloc(id_segmento, tamanio);
         }
@@ -165,7 +165,7 @@ void decode(char* instruccion) {
     else if(strcmp(instruccion_separada[0], "INIT_PROC") == 0) {
         if(chequear_cantidad(instruccion, 3)) {
             char* archivo_instrucciones = instruccion_separada[1];
-            uint32_t prioridad = atoi(instruccion_separada[2]);
+            int prioridad = atoi(instruccion_separada[2]);
             
             syscall_init_proc(archivo_instrucciones, prioridad);
         }

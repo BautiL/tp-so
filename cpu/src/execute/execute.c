@@ -335,7 +335,7 @@ void copy_mem(char* registro_tamanio) {
 
 // SYSCALLS
 
-void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free) {
+void syscall_sleep_mem_free(int entero_a_enviar, t_syscalls sleep_mem_free) {
     if(sleep_mem_free == SLEEP)
         log_info(logger, "## PID: %d - Ejecutando: %s - %d", pcb_actual->pid, "SLEEP", entero_a_enviar);
     else {
@@ -355,7 +355,7 @@ void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free)
 
     // [Datos_necesarios] -> Siempre conviene mandar el PID primero
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &sleep_mem_free, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &sleep_mem_free, sizeof(int));
 
     // 4. Enviamos al Kernel Scheduler y limpiamos
     enviar_paquete(paquete, fd_kernel_scheduler);
@@ -441,7 +441,7 @@ void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_sysc
     desalojo_por_syscall = true;
 }
 
-void syscall_mem_alloc(uint32_t id_segmento, uint32_t tamanio) {
+void syscall_mem_alloc(int id_segmento, int tamanio) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %d %d", pcb_actual->pid, "MEM_ALLOC", id_segmento, tamanio);
 
     // 1. PC++ y guardar contexto
@@ -457,8 +457,8 @@ void syscall_mem_alloc(uint32_t id_segmento, uint32_t tamanio) {
 
     // [Datos_necesarios] -> Siempre conviene mandar el PID primero
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &id_segmento, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &id_segmento, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
 
     // 3. Enviamos
     enviar_paquete(paquete, fd_kernel_scheduler);
@@ -468,7 +468,7 @@ void syscall_mem_alloc(uint32_t id_segmento, uint32_t tamanio) {
     desalojo_por_syscall = true;
 }
 
-void syscall_init_proc(char* archivo_instrucciones, uint32_t prioridad) {
+void syscall_init_proc(char* archivo_instrucciones, int prioridad) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %s %d", pcb_actual->pid, "INIT_PROC", archivo_instrucciones, prioridad);
 
     // 1. PC++ y guardar contexto
@@ -487,7 +487,7 @@ void syscall_init_proc(char* archivo_instrucciones, uint32_t prioridad) {
     uint32_t longitud_nombre = strlen(archivo_instrucciones) + 1;
     agregar_a_paquete(paquete, &longitud_nombre, sizeof(uint32_t));
     agregar_a_paquete(paquete, archivo_instrucciones, longitud_nombre);
-    agregar_a_paquete(paquete, &prioridad, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &prioridad, sizeof(int));
 
     // 3. Enviamos
     enviar_paquete(paquete, fd_kernel_scheduler);
