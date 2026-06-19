@@ -19,5 +19,8 @@ extern int fd_memory_stick;
 
 extern uint32_t tam_max_segmento;
 extern t_pcb* pcb_actual;
+extern bool desalojo_por_syscall;
+
+void actualizar_contexto_en_memoria(t_pcb* pcb, int socket_memoria);
 
 #endif

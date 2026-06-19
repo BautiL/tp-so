@@ -6,8 +6,6 @@
 #include "mmu/mmu.h"
 #include "cpu.h"
 
-int dir_registro;
-
 void loguear_escritura_lectura(char* leer_escribir, uint32_t dir_fisica, char* valor) {
     log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %s", pcb_actual->pid, leer_escribir, dir_fisica, valor);
 }
@@ -266,7 +264,7 @@ void jnz(char* registro, char* instruccion) {
 void copy_mem(char* registro_tamanio) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "COPY_MEM", registro_tamanio);
     // 1. Averiguamos cuántos bytes copiar leyendo el contenido del registro pasado por parámetro
-    uint32_t bytes_a_copiar = leer_registro(registro_tamanio);
+    uint32_t bytes_a_copiar = obtener_tamanio_registro(registro_tamanio);
     
     // 2. Buscamos ambas direcciones lógicas
     uint32_t dir_logica_origen = pcb_actual->registros.si;
@@ -333,4 +331,193 @@ void copy_mem(char* registro_tamanio) {
     } else {
         log_error(logger, "Fallo al leer la dirección de origen durante COPY_MEM.");
     }
+}
+
+// SYSCALLS
+
+void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free) {
+    if(sleep_mem_free == SLEEP)
+        log_info(logger, "## PID: %d - Ejecutando: %s - %d", pcb_actual->pid, "SLEEP", entero_a_enviar);
+    else {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %d", pcb_actual->pid, "MEM_FREE", entero_a_enviar);
+    }
+
+    aumentar_pc();
+
+    // 2. Guardamos los registros actualizados en Memoria
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 3. Armamos el paquete con el formato pedido: [codOp][Syscall][Datos_necesarios]
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = sleep_mem_free;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    agregar_a_paquete(paquete, &sleep_mem_free, sizeof(uint32_t));
+
+    // 4. Enviamos al Kernel Scheduler y limpiamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+
+    // 5. Levantamos la bandera para romper el ciclo de instrucción
+    desalojo_por_syscall = true;
+}
+
+void syscall_mutex(char* nombre_mutex, t_syscalls mutex_op) {
+    if(mutex_op == MUTEX_LOCK) {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MUTEX_LOCK", nombre_mutex);
+    }
+    else if (mutex_op == MUTEX_UNLOCK) {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MUTEX_UNLOCK", nombre_mutex);
+    }
+    else {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MUTEX_CREATE", nombre_mutex);
+    }
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = mutex_op;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios]
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    
+    // Al mandar strings, siempre hay que mandar el tamaño + 1 (por el \0)
+    uint32_t longitud_nombre = strlen(nombre_mutex) + 1;
+    agregar_a_paquete(paquete, &longitud_nombre, sizeof(uint32_t));
+    agregar_a_paquete(paquete, nombre_mutex, longitud_nombre);
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_syscalls in_out) {
+    if(in_out == STDIN) {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "STDIN", registro_dir_logica, registro_tamanio);
+    }
+    else {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "STDOUT", registro_dir_logica, registro_tamanio);
+    }
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    //obtener tamanio y direcciones
+    uint32_t dir_logica = leer_registro(registro_dir_logica);
+    uint32_t tamanio = leer_registro(registro_tamanio);
+
+    uint32_t dir_fisica = obtener_direccion_fisica(dir_logica, tamanio);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = in_out;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_mem_alloc(uint32_t id_segmento, uint32_t tamanio) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %d %d", pcb_actual->pid, "MEM_ALLOC", id_segmento, tamanio);
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = MEM_ALLOC;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    agregar_a_paquete(paquete, &id_segmento, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_init_proc(char* archivo_instrucciones, uint32_t prioridad) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s %d", pcb_actual->pid, "INIT_PROC", archivo_instrucciones, prioridad);
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = INIT_PROC;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    uint32_t longitud_nombre = strlen(archivo_instrucciones) + 1;
+    agregar_a_paquete(paquete, &longitud_nombre, sizeof(uint32_t));
+    agregar_a_paquete(paquete, archivo_instrucciones, longitud_nombre);
+    agregar_a_paquete(paquete, &prioridad, sizeof(uint32_t));
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_exit() {
+    log_info(logger, "## PID: %d - Ejecutando: %s", pcb_actual->pid, "EXIT");
+
+    aumentar_pc();
+
+    // 2. Guardamos los registros actualizados en Memoria
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 3. Armamos el paquete con el formato pedido: [codOp][Syscall][Datos_necesarios]
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = EXIT;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+
+    // 4. Enviamos al Kernel Scheduler y limpiamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+
+    // 5. Levantamos la bandera para romper el ciclo de instrucción
+    desalojo_por_syscall = true;
 }

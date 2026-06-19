@@ -2,6 +2,8 @@
 #define EXECUTE_H_
 
 #include <stdint.h>
+#include "utils/utils.h"
+#include "cpu.h"
 
 void noop();
 
@@ -18,6 +20,18 @@ void sub(char* destino, char* origen);
 void jnz(char* registro, char* instruccion);
 
 void copy_mem(char* registro_tamanio);
+
+void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free);
+
+void syscall_mutex(char* nombre_mutex, t_syscalls mutex_op);
+
+void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_syscalls in_out);
+
+void syscall_mem_alloc(uint32_t id_segmento, uint32_t tamanio);
+
+void syscall_init_proc(char* archivo_instrucciones, uint32_t prioridad);
+
+void syscall_exit();
 
 void aumentar_pc();
 
