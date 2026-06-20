@@ -9,9 +9,9 @@ void noop();
 
 void set(char* registro, char* valor);
 
-void mov_in(char* registro_datos);
+void mov_in(char* registro_datos, bool requiere_traduccion);
 
-void mov_out(char* registro_datos);
+void mov_out(char* registro_datos, bool requiere_traduccion);
 
 void sum(char* destino, char* origen);
 
@@ -19,7 +19,7 @@ void sub(char* destino, char* origen);
 
 void jnz(char* registro, char* instruccion);
 
-void copy_mem(char* registro_tamanio);
+void copy_mem(char* registro_tamanio, bool requiere_traduccion);
 
 void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free);
 

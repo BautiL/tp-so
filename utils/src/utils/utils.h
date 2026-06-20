@@ -52,7 +52,9 @@ typedef enum {
     SOLICITUD_INSTRUCCION=23,
     ACTUALIZAR_CONTEXTO=24,
     CONTEXTO_ACTUALIZADO_OK=25,
-    CONTEXTO_EJECUCION=26
+    CONTEXTO_EJECUCION=26,
+    CONSULTA_STICK_POR_DIRECCION=27,
+    RESPUESTA_STICK_INFO=28
 
 } op_code;
 
@@ -91,6 +93,14 @@ typedef enum {
     IO_SLEEP = 3,
     IO_NINGUNA=4
 } tipo_io;
+
+typedef struct {
+    int id;              // Para los logs (Stick 0, Stick 1...)
+    int socket_fd;       // El FD específico para mandarle mensajes a ESTE stick
+    uint32_t base;       // Dirección física donde arranca (Ej: 0)
+    uint32_t limite;     // Dirección física donde termina (Ej: 64)
+    uint32_t tamanio;    // Capacidad total del stick
+} t_info_stick;
 
 /**
  * @name iniciar_servidor

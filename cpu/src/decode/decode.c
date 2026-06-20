@@ -37,7 +37,7 @@ void decode(char* instruccion) {
         if(chequear_cantidad(instruccion, 2)) {
             char* registro_destino = instruccion_separada[1];
                 
-            mov_in(registro_destino); 
+            mov_in(registro_destino, true; 
         }
         else {
             parametros_incorrectos();
@@ -47,7 +47,7 @@ void decode(char* instruccion) {
         if(chequear_cantidad(instruccion, 2)) {
             char* registro_origen = instruccion_separada[1];
             
-            mov_out(registro_origen);
+            mov_out(registro_origen, true);
         }
         else {
             parametros_incorrectos();
@@ -73,7 +73,7 @@ void decode(char* instruccion) {
         if(chequear_cantidad(instruccion, 2)) {
             char* registro_tamanio = instruccion_separada[1];
             
-            copy_mem(registro_tamanio);
+            copy_mem(registro_tamanio, true);
         }
         else {
             parametros_incorrectos();
