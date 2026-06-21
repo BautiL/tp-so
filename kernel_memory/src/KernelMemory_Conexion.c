@@ -1,4 +1,4 @@
-//#include <utils/utils.h>
+#include <utils/utils.h>
 //#include <commons/log.h>
 //#include <commons/config.h>
 #include "KernelMemory_conexion.h"
@@ -54,6 +54,7 @@ void atender_cliente_nuevo(void* arg) {
         case HANDSHAKE_MEMORY_STICK:
             log_info(logger, "Handshake recibido: Memory Stick.");
             devolver_handshake(socket_cliente);
+            atender_memory_stick(socket_cliente);
             break;
 
         default:

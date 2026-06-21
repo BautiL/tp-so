@@ -3,12 +3,14 @@
 #include "KernelMemory_conexion.h"
 #include "instruccionesCpu/instruccionesCpu.h"
 #include "logger/logger.h"
+#include "estructuras/estructuras.h"
 
 int main(int argc, char* argv[]) {
     saludar("kernel_memory");
 
     // 1. Inicialización
     iniciar_logger();
+    inicializar_estructuras_memoria();
     t_config* config = config_create("src/kernel_memory.config");
 
     if (config == NULL) {
@@ -26,6 +28,7 @@ int main(int argc, char* argv[]) {
 
     // 4. Limpieza (Si por algún motivo el loop se rompe y llega hasta acá)
     log_destroy(logger);
+    destruir_estructuras_memoria();
     config_destroy(config);
     
     return EXIT_SUCCESS;
