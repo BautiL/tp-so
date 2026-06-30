@@ -599,13 +599,6 @@ void *atender_cliente(void* args){
                 handle_syscall(socket_cliente);
                 break;
             }
-            case PROCESS_EXIT: {
-                int pid;
-                recv(socket_cliente, &pid, sizeof(int), MSG_WAITALL);
-                finalizar_proceso(pid);
-                liberar_cpu(socket_cliente);
-                break;
-            }
         default:
             log_warning(logger,"Operación desconocida");
             break;
