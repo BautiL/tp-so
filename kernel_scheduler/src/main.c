@@ -2,6 +2,7 @@
 #include "Kernel_Conexion.h"
 #include "planificador.h"
 #include "globals.h"
+#include "estados.h"
 
 t_log* logger = NULL;
 bool bsod_activado = false;
@@ -26,7 +27,8 @@ int main(int argc, char* argv[]) {
     inicializar_Estados_y_Semaforos();
 
     //inicializar planificador
-    inicializar_planificador();
+    inicializarPlanificadorLargoPlazo();
+    inicializarPlanificadorCortoPlazo();
 
     //crear proceso inicial
     char* path_inicial = argv[2];
@@ -35,7 +37,7 @@ int main(int argc, char* argv[]) {
     
 //=============PARTE PLANIFICACION=================
     //iniciar scheduler
-    iniciar_planificador();
+ 
     
     //Inicializa la lista de io , para guardar todas las instancias
     inicializar_io_y_cpu_lists();

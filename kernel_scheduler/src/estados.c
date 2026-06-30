@@ -5,16 +5,22 @@ t_estado *estado_ready = NULL;
 t_estado *estado_exec = NULL;
 t_estado *estado_block = NULL;
 t_estado *estado_exit = NULL;
+t_estado* estado_suspend_ready = NULL;
 
 pthread_mutex_t mutex_new = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_block = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exit = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_suspend_ready = PTHREAD_MUTEX_INITIALIZER;
 
-sem_t procesosBlockeados;
+sem_t procesosBlockeadosPorIO_Sleep;
+sem_t procesosBlockeadosPorIO_Stdin;
+sem_t procesosBlockeadosPorIO_Stdout;
+sem_t procesosBlockeadosPorMutex;
 sem_t procesosEnReady;
 sem_t procesosEnNew;
+sem_t procesosEnSuspendReady;
 
 static t_estado* crear_estado(estado_proceso nombre) {
     t_estado* estado = malloc(sizeof(t_estado));
@@ -56,8 +62,10 @@ static pthread_mutex_t* obtener_mutex_de_estado(estado_proceso estado){
         return &mutex_exec;
     case BLOCK:
         return &mutex_block;
-    case EXIT:
+    case EEXIT:
         return &mutex_exit;
+    case SUSP_READY:
+        return &mutex_suspend_ready;
     default:
         return NULL; 
     }
@@ -69,7 +77,9 @@ static char* estado_a_string(estado_proceso estado){
         case READY: return "READY";
         case EXEC: return "EXEC";
         case BLOCK: return "BLOCK";
-        case EXIT: return "EXIT";
+        case SUSP_BLOCK: return "SUSP_BLOCK";
+        case SUSP_READY: return "SUSP_READY";
+        case EEXIT: return "EXIT";
         default: return "DESCONOCIDO";
     }
 }
@@ -159,14 +169,80 @@ void inicializar_Estados_y_Semaforos(void) {
     estado_ready = crear_estado(READY);
     estado_exec = crear_estado(EXEC);
     estado_block = crear_estado(BLOCK);
-    estado_exit = crear_estado(EXIT);
-    sem_init(&procesosBlockeados,0, 0);
+    estado_exit = crear_estado(EEXIT);
+    estado_suspend_ready = crear_estado(SUSP_READY);
+    sem_init(&procesosBlockeadosPorIO_Sleep, 0, 0);
+    sem_init(&procesosBlockeadosPorIO_Stdin, 0, 0);
+    sem_init(&procesosBlockeadosPorIO_Stdout, 0, 0);
+    sem_init(&procesosBlockeadosPorMutex, 0, 0);
     sem_init(&procesosEnReady,0, 0);
     sem_init(&procesosEnNew,0,0);
+    sem_init(&procesosEnSuspendReady,0,0);
 
     if(algoritmo_actual == MULTINIVEL){
         inicializar_colas_multinivel();
     }
+}
+
+static t_pcb* obtener_proceso_menos_prioritario_en_exec(void){
+
+    t_pcb* peor = NULL;
+
+    int cantidad =list_size(estado_exec->procesos);
+
+    for(int i = 0; i < cantidad; i++){
+        t_pcb* actual =list_get(estado_exec->procesos,i);
+
+        if(actual == NULL){
+            continue;
+        }
+
+        if(peor == NULL){
+            peor = actual;
+            continue;
+        }
+
+        // numero mas grande = menos prioridad
+        if(actual->prioridad > peor->prioridad){
+
+            peor = actual;
+        }
+    }
+
+    return peor;
+}
+
+static void verificar_desalojo_por_prioridad(t_pcb* nuevoEnReady){
+    if(nuevoEnReady == NULL){
+        return;
+    }
+    if(existe_cpu_libre()){
+        return;
+    }
+
+    pthread_mutex_lock(&mutex_exec);
+
+    t_pcb* peor = obtener_proceso_menos_prioritario_en_exec();
+
+    int pid_a_desalojar = -1;
+
+    if(peor != NULL && nuevoEnReady->prioridad < peor->prioridad){
+        pid_a_desalojar = peor->pid;
+    }
+
+    pthread_mutex_unlock(&mutex_exec);
+
+    if(pid_a_desalojar == -1){
+        return;
+    }
+
+    t_cpu* cpu = buscar_cpu_por_pid(pid_a_desalojar);
+
+    if (cpu != NULL)
+    {
+        enviar_interrupcion(cpu, pid_a_desalojar, INTERRUPCION_DESALOJO_POR_PRIORIDAD);
+    }
+
 }
 
 /*
@@ -191,6 +267,11 @@ void agregar_a_new(t_pcb *proceso){
 
 void mover_new_a_ready(t_pcb* proceso) {
     mover_proceso(proceso, estado_new, estado_ready);
+    if (algoritmo_actual == MULTINIVEL && queue_preemption == true)
+    {
+        verificar_desalojo_por_prioridad(proceso);
+    }
+    
     sem_post(&procesosEnReady);
 }
 
@@ -207,9 +288,67 @@ void mover_exec_a_ready(t_pcb* proceso) {
     sem_post(&procesosEnReady);
 }
 
+void enviar_suspension_a_memoria(int pid)
+{
+    t_paquete* paquete = crear_paquete(SUSPENDER_PROCESO);
+    agregar_a_paquete(paquete,&pid,sizeof(int));
+    enviar_paquete(paquete,fd_cliente_kernel_Memory);
+    eliminar_paquete(paquete);
+}
+
+static void* temporizador_suspension(void* arg)
+{
+    t_pcb* pcb = (t_pcb*) arg;
+
+    usleep(timeout * 1000);
+
+    pthread_mutex_lock(&mutex_block);
+    if(pcb->estado == BLOCK)
+    {
+        pcb->estado = SUSP_BLOCK;
+        log_info(logger,"## (%d) Pasa del estado BLOCK al estado SUSP_BLOCK",pcb->pid);
+        enviar_suspension_a_memoria(pcb->pid);
+    }
+    pthread_mutex_unlock(&mutex_block);
+    return NULL;
+}
+
+void iniciar_timer_suspension(t_pcb* pcb)
+{
+    if(pcb == NULL)
+    {
+        return;
+    }
+
+    pthread_t hilo;
+    pthread_create(&hilo,NULL,temporizador_suspension,pcb);
+    pthread_detach(hilo);
+}
+
 void mover_exec_a_block(t_pcb* proceso) {
     mover_proceso(proceso, estado_exec, estado_block);
-    sem_post(&procesosBlockeados);
+    
+    iniciar_timer_suspension(proceso);
+
+    // Postear el semáforo correcto según el motivo de bloqueo
+    if (proceso->estado_de_bloqueo == BLOCK_ESPERANDO_IO) {
+        switch (proceso->tipo_de_io) {
+            case IO_SLEEP:
+                sem_post(&procesosBlockeadosPorIO_Sleep);
+                break;
+            case IO_STDIN:
+                sem_post(&procesosBlockeadosPorIO_Stdin);
+                break;
+            case IO_STDOUT:
+                sem_post(&procesosBlockeadosPorIO_Stdout);
+                break;
+            default:
+                break;
+        }
+    } else {
+        // Asumimos que si no es por IO, es por Mutex o similar
+        sem_post(&procesosBlockeadosPorMutex);
+    }
 }
 
 void mover_exec_a_exit(t_pcb* proceso) {
@@ -218,6 +357,10 @@ void mover_exec_a_exit(t_pcb* proceso) {
 
 void mover_block_a_ready(t_pcb* proceso) {
     mover_proceso(proceso, estado_block, estado_ready);
+    if (algoritmo_actual == MULTINIVEL && queue_preemption == true)
+    {
+        verificar_desalojo_por_prioridad(proceso);
+    }
     sem_post(&procesosEnReady);
 }
 
@@ -225,10 +368,40 @@ void mover_block_a_exit(t_pcb* proceso) {
     mover_proceso(proceso, estado_block, estado_exit);
 }
 
+void mover_suspend_block_a_suspend_ready(t_pcb* proceso)
+{
+
+    pthread_mutex_lock(&mutex_block);
+    list_remove_element(estado_block->procesos,proceso);
+    pthread_mutex_unlock(&mutex_block);
+
+    proceso->estado = SUSP_READY;
+
+    pthread_mutex_lock(&mutex_suspend_ready);
+    list_add(estado_suspend_ready->procesos,proceso);
+    pthread_mutex_unlock(&mutex_suspend_ready);
+
+    sem_post(&procesosEnSuspendReady);
+
+    log_info(logger,"## (%d) Pasa del estado SUSP_BLOCK al estado SUSP_READY",proceso->pid);
+}
+
+void mover_suspend_ready_a_ready(t_pcb* proceso)
+{
+    mover_proceso(proceso,estado_suspend_ready,estado_ready);
+
+    if (algoritmo_actual == MULTINIVEL && queue_preemption == true)
+    {
+        verificar_desalojo_por_prioridad(proceso);
+    }
+
+    sem_post(&procesosEnReady);
+}
+
 //==================Mover toda la lista a exit (PARA BSOD)====================================
 void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen)
 {
-    pcb->estado = EXIT;
+    pcb->estado = EEXIT;
     pthread_mutex_lock(&mutex_exit);
     list_add(estado_exit->procesos,pcb);
     pthread_mutex_unlock(&mutex_exit);

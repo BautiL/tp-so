@@ -2,14 +2,14 @@
 #define PLANIFICADOR_H
 
 #include <commons/log.h>
+#include <semaphore.h>
 #include "pcb.h"
 
-typedef enum {
-	FIFO = 1,
-	RR = 2,
-	MULTINIVEL = 3
-} t_algoritmo_planificacion;
+extern int pid_counter;
+extern t_list* procesos_creandose;
+extern pthread_mutex_t mutex_procesos_creandose;
 
+void inicializar_creacion_de_proceso(int pid, int prioridad, char* path);
 t_pcb* crear_pcb(int pid, int prioridad);
 // proceso inicial
 void crear_proceso_inicial(char* path);
@@ -31,6 +31,6 @@ void inicializarPlanificadorCortoPlazo(void);
 t_list* obtener_lista_io(tipo_io tipo);
 pthread_mutex_t* obtener_mutex_io(tipo_io tipo);
 sem_t* obtener_sem_io(tipo_io tipo);
-
+void manejar_bsod();
 
 #endif

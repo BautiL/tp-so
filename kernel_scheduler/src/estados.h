@@ -8,6 +8,8 @@
 #include <semaphore.h>
 #include "pcb.h"
 #include "globals.h"
+
+extern int fd_cliente_kernel_Memory;
 typedef struct estado
 {
     estado_proceso estado;
@@ -29,14 +31,21 @@ extern t_estado *estado_ready;
 extern t_estado *estado_exec;
 extern t_estado *estado_block;
 extern t_estado *estado_exit;
+extern t_estado* estado_suspend_ready;
 
 extern pthread_mutex_t mutex_new;
 extern pthread_mutex_t mutex_ready;
 extern pthread_mutex_t mutex_exec;
 extern pthread_mutex_t mutex_block;
 extern pthread_mutex_t mutex_exit;
+extern pthread_mutex_t mutex_suspend_ready;
 
-extern sem_t procesosBlockeados;
+extern sem_t procesosBlockeadosPorIO_Sleep;
+extern sem_t procesosBlockeadosPorIO_Stdin;
+extern sem_t procesosBlockeadosPorIO_Stdout;
+extern sem_t procesosBlockeadosPorMutex;
+extern sem_t procesosEnSuspendReady;
+
 extern sem_t procesosEnReady;
 extern sem_t procesosEnNew;
 
@@ -67,6 +76,12 @@ void mover_block_a_ready(t_pcb* proceso);
 
 //BLOCK->EXIT
 void mover_block_a_exit(t_pcb* proceso);
+
+//SUSPENDREADY-> READY
+void mover_suspend_ready_a_ready(t_pcb* proceso);
+
+//SUPEND_BLOCK -> SUSPEND_READY
+void mover_suspend_block_a_suspend_ready(t_pcb* proceso);
 
 void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen);
 

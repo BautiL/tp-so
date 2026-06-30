@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include<commons/collections/list.h>
 #include "pcb.h"
+#include "globals.h"
 
 extern int fd_cliente_kernel_Memory;
 typedef struct {
@@ -19,15 +20,8 @@ typedef struct {
     tipo_io tipo;
     bool libre;
 } t_io;
-typedef struct{
-    int socket;
-    bool libre;
-    int pid_ejecutando;
-} t_cpu;
 
 //listas de cpus
-extern t_list* lista_cpus;
-extern pthread_mutex_t mutex_cpus;
 extern sem_t cpus_libres;
 
 //listas de io
@@ -56,5 +50,9 @@ void inicializar_io_y_cpu_lists();
 t_config* iniciar_config(char* path_config);
 
 t_log* iniciar_logger(void);
+
+t_cpu* buscar_cpu_por_pid(int pid);
+
+bool existe_cpu_libre();
 
 #endif

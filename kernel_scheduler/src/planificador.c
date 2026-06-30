@@ -7,11 +7,38 @@
 #include <unistd.h>
 #include <pthread.h>
 
-int pid_counter = 1;
+int pid_counter = 0;
 int usar_quantum = 0;
 
+static void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
+    t_paquete* rutaInicial = crear_paquete(CREAR_PROCESO);
+    agregar_a_paquete(rutaInicial, &pid, sizeof(int));
+    int len = strlen(path) + 1;
+    agregar_a_paquete(rutaInicial, &len, sizeof(int));
+    agregar_a_paquete(rutaInicial, path, len);
+    enviar_paquete(rutaInicial, fd_cliente_kernel_Memory);
+    eliminar_paquete(rutaInicial);
+}
+
+void inicializar_creacion_de_proceso(int pid, int prioridad, char* path){
+    if(algoritmo_actual == MULTINIVEL){
+        if(prioridad < 0 || prioridad >= cantidad_colas){
+            log_error(logger,"Prioridad invalida %d. Prioridad Maxima: %d",prioridad,cantidad_colas);
+            return;
+        }
+    }
+    t_pcb* pcb = crear_pcb(pid, prioridad);
+    
+    pthread_mutex_lock(&mutex_procesos_creandose);
+    list_add(procesos_creandose, pcb);
+    pthread_mutex_unlock(&mutex_procesos_creandose);
+
+    enviar_inicio_de_proceso_a_memoria(path, pid);
+}
+
 t_pcb* crear_pcb(int pid, int prioridad){
-    t_pcb* pcb = malloc(sizeof(t_pcb));
+
+t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->pid = pid;
     pcb->prioridad = prioridad;
     pcb->prioridad_original = prioridad;
@@ -21,13 +48,11 @@ t_pcb* crear_pcb(int pid, int prioridad){
     pcb->tipo_de_io = IO_NINGUNA;
     pcb->estado_de_bloqueo = NO_BLOCK;
     pcb->estado = NEW;
-    agregar_a_new(pcb);
     return pcb;
 }
 
 void crear_proceso_inicial(char* path) {
-    t_pcb* pcb = crear_pcb(0, 0);
-
+    inicializar_creacion_de_proceso(0, 0, path);
     log_info(logger, "## (0) Se crea el proceso - Estado: NEW");
 }
 
@@ -55,6 +80,7 @@ void manejar_bsod(){
     mover_todos_a_exit(estado_ready);
     mover_todos_a_exit(estado_exec);
     mover_todos_a_exit(estado_block);
+    mover_todos_a_exit(estado_suspend_ready);
 
     exit(EXIT_FAILURE);
 }
@@ -67,10 +93,13 @@ void inicializarPlanificadorLargoPlazo() {
 
 //==============Planificador mediano plazo===============
 
+//TODO ES EL QUE PASA DE SUSPEND_READY A READY LOS PROCESOS
+
 //==============Planificador corto plazo=================
 typedef struct {
     t_cpu* cpu;
     int pid;
+    int rafaga_id_esperada;
 } t_quantum_args;
 
 static bool cpu_esta_libre(void* ptr){
@@ -190,7 +219,7 @@ static void* temporizador_rr(void* arg) {
         usleep(quantum * 1000);
     }
 
-    if (data->cpu->pid_ejecutando == data->pid) {
+    if (data->cpu->pid_ejecutando == data->pid && data->cpu->rafaga_id == data->rafaga_id_esperada) {
         enviar_interrupcion(data->cpu, data->pid, INTERRUPCION_FIN_DE_QUANTUM);
     }
 
@@ -210,6 +239,7 @@ void iniciar_quantum(t_cpu* cpu, int pid) {
 
     data->cpu = cpu;
     data->pid = pid;
+    data->rafaga_id_esperada = cpu->rafaga_id;
 
     pthread_t hilo_quantum;
     pthread_create(&hilo_quantum, NULL, temporizador_rr, data);
@@ -237,6 +267,7 @@ void* planificador_corto_plazo(void* arg){
 
         if(pcb == NULL){
             sem_post(&cpus_libres);
+            sem_post(&procesosEnReady);
             continue;
         }
 
@@ -244,12 +275,14 @@ void* planificador_corto_plazo(void* arg){
 
         if(cpu == NULL){
             sem_post(&cpus_libres);
+            sem_post(&procesosEnReady);
             continue;
         }
 
         mover_ready_a_exec(pcb);
 
         cpu->pid_ejecutando = pcb->pid;
+        cpu->rafaga_id++;
 
         enviar_proceso_a_cpu(cpu->socket,pcb);
 
@@ -342,12 +375,23 @@ void* gestionar_io(void* arg){
             break;
         }
         
-        sem_wait(&procesosBlockeados);
+        if (tipo == IO_SLEEP) {
+            sem_wait(&procesosBlockeadosPorIO_Sleep);
+        } else if (tipo == IO_STDIN) {
+            sem_wait(&procesosBlockeadosPorIO_Stdin);
+        } else if (tipo == IO_STDOUT) {
+            sem_wait(&procesosBlockeadosPorIO_Stdout);
+        }else {
+            usleep(100000);
+            continue;
+        }
 
         t_pcb* pcb = obtener_siguiente_bloqueado_por_tipo_io(tipo);
         
         if(pcb == NULL){
-            sem_post(&procesosBlockeados);
+            if (tipo == IO_SLEEP) sem_post(&procesosBlockeadosPorIO_Sleep);
+            else if (tipo == IO_STDIN) sem_post(&procesosBlockeadosPorIO_Stdin);
+            else if (tipo == IO_STDOUT) sem_post(&procesosBlockeadosPorIO_Stdout);
             usleep(10000);
             continue;
         }
