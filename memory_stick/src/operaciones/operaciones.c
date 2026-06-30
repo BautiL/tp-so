@@ -1,19 +1,18 @@
 #include "operaciones.h"
+#include <string.h>
+#include <stdlib.h>
 
-void escribir(int dir_fisica, int datos[]) {
-    int i = 0;
-    while(datos[i] != -1) {
-        espacio_memoria[dir_fisica + i] = datos[i];
-        i++;
-    }
+extern void* espacio_memoria; // Para que reconozca la variable global del main
+
+// Escritura: Copiamos los datos desde el buffer recibido hacia nuestro void*
+void escribir(uint32_t dir_fisica, void* datos, uint32_t tamanio) {
+    // casteamos a char* para que C nos deje sumar bytes exactos
+    memcpy((char*)espacio_memoria + dir_fisica, datos, tamanio);
 }
 
-int leer(int dir_fisica, int cantidad) {
-    int i = 0;
-    int bytes = 0;
-    while(i < cantidad) {
-        bytes += sizeof(espacio_memoria[dir_fisica + i]);
-        i++;
-    }
-    return bytes;
+// Lectura: Copiamos desde nuestro void* hacia un buffer temporal para enviarlo
+void* leer(uint32_t dir_fisica, uint32_t tamanio) {
+    void* datos_leidos = malloc(tamanio);
+    memcpy(datos_leidos, (char*)espacio_memoria + dir_fisica, tamanio);
+    return datos_leidos; // Este puntero luego lo empaquetás y lo mandás por socket
 }

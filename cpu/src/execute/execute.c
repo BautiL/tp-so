@@ -6,8 +6,6 @@
 #include "mmu/mmu.h"
 #include "cpu.h"
 
-int dir_registro;
-
 void loguear_escritura_lectura(char* leer_escribir, uint32_t dir_fisica, char* valor) {
     log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %s", pcb_actual->pid, leer_escribir, dir_fisica, valor);
 }
@@ -111,6 +109,205 @@ uint32_t leer_registro(char* nombre_registro) {
     return 0;
 }
 
+t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
+    
+    // 1. Buscamos en nuestra lista local primero (¡Súper rápido!)
+    for (int i = 0; i < list_size(lista_sticks); i++) {
+        t_info_stick* stick = list_get(lista_sticks, i);
+        if (dir_fisica >= stick->base && dir_fisica < stick->limite) {
+            return stick; // ¡Lo encontramos!
+        }
+    }
+
+    // =================================================================
+    // 2. SI LLEGAMOS ACÁ, NO TENEMOS EL STICK. SE LO PEDIMOS AL KERNEL.
+    // =================================================================
+    log_info(logger, "Stick desconocido para la dir %d. Consultando al Kernel Memory...", dir_fisica);
+
+    t_paquete* paquete = crear_paquete(CONSULTA_STICK_POR_DIRECCION);
+    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
+    enviar_paquete(paquete, fd_kernel_memory);
+    eliminar_paquete(paquete);
+
+    op_code rta = recibir_operacion(fd_kernel_memory);
+    
+    if (rta == RESPUESTA_STICK_INFO) {
+        t_buffer* buffer = recibir_buffer(fd_kernel_memory);
+        
+        // El Kernel nos manda todos los datos para conectarnos
+        char* ip_nuevo_stick = extraer_string_de_buffer(buffer);
+        char* puerto_nuevo_stick = extraer_string_de_buffer(buffer);
+        uint32_t base = extraer_uint32_del_buffer(buffer);
+        uint32_t limite = extraer_uint32_del_buffer(buffer);
+        uint32_t tamanio = extraer_uint32_del_buffer(buffer);
+        destruir_buffer(buffer);
+
+        // 3. ¡Nos conectamos en vivo al nuevo módulo!
+        int nuevo_fd = crear_conexion(ip_nuevo_stick, puerto_nuevo_stick);
+        
+        if (nuevo_fd != -1) {
+            // Opcional: Mandarle un Handshake_CPU al nuevo stick
+            op_code id = HANDSHAKE_CPU;
+            send(nuevo_fd, &id, sizeof(op_code), 0);
+
+            // 4. Lo registramos en nuestra lista global para no tener que volver a preguntar
+            t_info_stick* nuevo_stick = malloc(sizeof(t_info_stick));
+            nuevo_stick->socket_fd = nuevo_fd;
+            nuevo_stick->base = base;
+            nuevo_stick->limite = limite;
+            nuevo_stick->tamanio = tamanio;
+            // Podrías ponerle un ID autoincremental local
+            nuevo_stick->id = list_size(lista_sticks); 
+            
+            list_add(lista_sticks, nuevo_stick);
+            
+            log_info(logger, "Nuevo Stick conectado exitosamente y agregado al mapa.");
+            
+            // Liberamos la memoria de los strings que nos mandó el Kernel
+            free(ip_nuevo_stick);
+            free(puerto_nuevo_stick);
+
+            return nuevo_stick;
+        } else {
+            log_error(logger, "El Kernel dio la IP del Stick pero la conexión falló.");
+            free(ip_nuevo_stick);
+            free(puerto_nuevo_stick);
+            return NULL;
+        }
+    } else {
+        // Si el Kernel responde ERROR_DIRECCION_INVALIDA, significa que literal no hay RAM suficiente
+        log_error(logger, "El Kernel informó que la dirección %d no existe físicamente.", dir_fisica);
+        return NULL;
+    }
+}
+
+void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes_a_leer) {
+    void* buffer_consolidado = malloc(total_bytes_a_leer);
+    
+    uint32_t bytes_restantes = total_bytes_a_leer;
+    uint32_t dir_actual = dir_fisica_inicial;
+    uint32_t bytes_ya_leidos = 0;
+
+    while (bytes_restantes > 0) {
+        
+        // 1. ENRUTAMIENTO: ¿A qué stick le toca esta parte?
+        t_info_stick* stick_actual = buscar_stick_por_direccion(dir_actual);
+        
+        if (stick_actual == NULL) {
+            log_error(logger, "Falla física: La dirección %d no existe en ningún Memory Stick.", dir_actual);
+            // Acá deberías liberar la memoria, abortar y desalojar
+            break;
+        }
+
+        // 2. MATEMÁTICA NUEVA: Calculamos espacio libre usando los límites del struct
+        uint32_t espacio_libre_en_stick = stick_actual->limite - dir_actual;
+        
+        uint32_t bytes_a_pedir_ahora;
+        if (bytes_restantes < espacio_libre_en_stick) {
+            bytes_a_pedir_ahora = bytes_restantes;
+        } else {
+            bytes_a_pedir_ahora = espacio_libre_en_stick;
+        }
+
+        log_info(logger, "Fragmento: Pidiendo %d bytes a la dir %d (Stick ID: %d)", 
+                 bytes_a_pedir_ahora, dir_actual, stick_actual->id);
+
+        // 3. OPERATORIA DE RED (¡Usando el FD del stick específico!)
+        t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
+        agregar_a_paquete(paquete, &dir_actual, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &bytes_a_pedir_ahora, sizeof(uint32_t));
+        
+        enviar_paquete(paquete, stick_actual->socket_fd); 
+        eliminar_paquete(paquete);
+
+        // ==========================================================
+        // 4. RECIBIMOS LA RESPUESTA REAL Y CONSOLIDAMOS
+        // ==========================================================
+        op_code rta = recibir_operacion(stick_actual->socket_fd);
+        
+        if (rta == LECTURA_OK) {
+            t_buffer* buffer = recibir_buffer(stick_actual->socket_fd);
+            
+            // Extraemos los bytes crudos que nos mandó este Memory Stick
+            void* fragmento_recibido = malloc(bytes_a_pedir_ahora);
+            extraer_de_buffer(buffer, fragmento_recibido, bytes_a_pedir_ahora);
+            destruir_buffer(buffer);
+            
+            // Pegamos el pedacito en nuestra caja grande consolidada
+            memcpy((char*)buffer_consolidado + bytes_ya_leidos, fragmento_recibido, bytes_a_pedir_ahora);
+            free(fragmento_recibido);
+            
+        } else {
+            log_error(logger, "Error al leer del Memory Stick ID %d", stick_actual->id);
+            // Acá podrías abortar, desalojar o manejar el error
+            break;
+        }
+
+        // Actualización para la siguiente vuelta
+        bytes_restantes -= bytes_a_pedir_ahora;
+        dir_actual += bytes_a_pedir_ahora; 
+        bytes_ya_leidos += bytes_a_pedir_ahora;
+    }
+
+    return buffer_consolidado;
+}
+
+void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_escribir, uint32_t total_bytes) {
+    uint32_t bytes_restantes = total_bytes;
+    uint32_t dir_actual = dir_fisica_inicial;
+    uint32_t bytes_ya_enviados = 0;
+
+    while (bytes_restantes > 0) {
+        
+        // 1. ENRUTAMIENTO: Buscamos qué stick tiene esta dirección
+        t_info_stick* stick_actual = buscar_stick_por_direccion(dir_actual);
+        
+        if (stick_actual == NULL) {
+            log_error(logger, "Falla física: La dirección %d no existe para escribir.", dir_actual);
+            break;
+        }
+
+        // 2. MATEMÁTICA: Vemos cuánto podemos meter en este stick
+        uint32_t espacio_libre_en_stick = stick_actual->limite - dir_actual;
+        
+        uint32_t bytes_a_enviar_ahora;
+        if (bytes_restantes < espacio_libre_en_stick) {
+            bytes_a_enviar_ahora = bytes_restantes;
+        } else {
+            bytes_a_enviar_ahora = espacio_libre_en_stick;
+        }
+
+        log_info(logger, "Escribiendo fragmento: %d bytes en la dir %d (Stick ID: %d)", 
+                 bytes_a_enviar_ahora, dir_actual, stick_actual->id);
+
+        // 3. REBANADO: Copiamos solo la porción de datos que nos toca enviar ahora
+        void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
+        memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
+
+        // 4. OPERATORIA DE RED: Armamos el paquete y lo mandamos a este stick
+        t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
+        agregar_a_paquete(paquete, &dir_actual, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
+        agregar_a_paquete(paquete, fragmento_a_enviar, bytes_a_enviar_ahora); // Adjuntamos los datos
+        
+        enviar_paquete(paquete, stick_actual->socket_fd);
+        eliminar_paquete(paquete);
+        free(fragmento_a_enviar); // Ya lo metimos en el paquete, lo liberamos
+
+        // 5. ESPERAMOS CONFIRMACIÓN
+        op_code rta = recibir_operacion(stick_actual->socket_fd);
+        if (rta != ESCRITURA_OK) {
+            log_error(logger, "Fallo al confirmar escritura en Memory Stick ID %d", stick_actual->id);
+            break;
+        }
+
+        // 6. Actualizamos variables para la siguiente vuelta
+        bytes_restantes -= bytes_a_enviar_ahora;
+        dir_actual += bytes_a_enviar_ahora;
+        bytes_ya_enviados += bytes_a_enviar_ahora;
+    }
+}
+
 void aumentar_pc() {
     uint32_t valor_pc = leer_registro("PC");
 
@@ -134,88 +331,60 @@ void set(char* registro, char* valor) {
     aumentar_pc();
 }
 
-void mov_in(char* registro_destino) {
-    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MOV_IN", registro_destino);
-    // 1. Obtenemos qué vamos a leer
+void mov_in(char* registro_destino, bool requiere_traduccion) {
     uint32_t bytes_a_leer = obtener_tamanio_registro(registro_destino);
-    
-    // 2. Buscamos la dirección lógica cruda desde el registro SI de la CPU
-    uint32_t dir_logica = pcb_actual->registros.si;
+    uint32_t dir_logica = pcb_actual->registros.SI;
     uint32_t dir_fisica = 0;
 
-    int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_leer);
-    
-    if (resultado_traduccion == -1) {
-        // El error de SEG FAULT ya se logueó en la MMU. 
-        // Cortamos la ejecución de esta instrucción.
-        return; 
+    // 1. Traducción (MMU)
+    if (requiere_traduccion) {
+        int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_leer);
+        if (resultado_traduccion == -1) return; // Hubo SEG_FAULT, cortamos ejecución
+        dir_fisica = (uint32_t)resultado_traduccion;
+    } else {
+        dir_fisica = dir_logica; // Si no hay paginación/segmentación, la lógica es la física
     }
-    dir_fisica = (uint32_t)resultado_traduccion;
-    loguear_escritura_lectura("LEER", dir_fisica, registro_destino);
 
-    log_info(logger, "Execute MOV_IN: Pidiendo %d bytes a la Dir Física %d", bytes_a_leer, dir_fisica);
+    // 2. MAGIA: Lectura consolidada (1 o N Memory Sticks, la función lo resuelve)
+    void* datos_crudos = leer_memoria_consolidada(dir_fisica, bytes_a_leer);
+    if (datos_crudos == NULL) return; // Falló la lectura física
 
-    // 4. Operatoria de red (Petición a Memoria)
-    t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
-    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &bytes_a_leer, sizeof(uint32_t));
+    // 3. Convertimos los bytes crudos a un número (rellenando con ceros si es de 1 byte)
+    uint32_t valor_final = 0;
+    memcpy(&valor_final, datos_crudos, bytes_a_leer);
+    free(datos_crudos); // ¡No te olvides de liberar la memoria temporal!
+
+    // 4. Guardamos en la CPU
+    escribir_valor_registro(registro_destino, valor_final);
     
-    enviar_paquete(paquete, fd_kernel_memory);
-    eliminar_paquete(paquete);
+    log_info(logger, "MOV_IN exitoso. Se guardó %d en %s", valor_final, registro_destino);
 
-    // 5. Recepción y guardado
-    op_code rta = recibir_operacion(fd_kernel_memory);
-    if (rta == LECTURA_OK) {
-        t_buffer* buffer = recibir_buffer(fd_kernel_memory);
-        
-        uint32_t valor_leido = extraer_uint32_del_buffer(buffer); 
-        eliminar_buffer(buffer);
-        
-        escribir_registro(registro_destino, valor_leido);
-        log_info(logger, "MOV_IN exitoso. %s = %d", registro_destino, valor_leido);
-    }
+    aumentar_pc();
 }
 
-void mov_out(char* registro_origen) {
-    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MOV_OUT", registro_origen);
-    // 1. Obtenemos el tamaño y el valor exacto a escribir
+void mov_out(char* registro_origen, bool requiere_traduccion) {
     uint32_t bytes_a_escribir = obtener_tamanio_registro(registro_origen);
-    uint32_t valor_a_escribir = leer_registro(registro_origen); 
+    uint32_t valor_a_escribir = leer_valor_registro(registro_origen);
     
-    // 2. Buscamos la dirección lógica en DI (Destination Index)
-    uint32_t dir_logica = pcb_actual->registros.di;
+    uint32_t dir_logica = pcb_actual->registros.DI;
     uint32_t dir_fisica = 0;
 
-    int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_escribir);
-    
-    if (resultado_traduccion == -1) {
-        return; // Hubo SEG_FAULT, cortamos la ejecución
-    }
-    dir_fisica = (uint32_t)resultado_traduccion;
-
-    loguear_escritura_lectura("ESCRIBIR", dir_fisica, registro_origen);
-
-    log_info(logger, "Execute MOV_OUT: Escribiendo el valor %d (%d bytes) en la Dir Física %d", 
-             valor_a_escribir, bytes_a_escribir, dir_fisica);
-
-    // 4. Operatoria de red (Petición de ESCRITURA)
-    t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
-    
-    // Le mandamos a la Memoria dónde escribir, cuánto pesa, y la data real
-    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &bytes_a_escribir, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &valor_a_escribir, bytes_a_escribir); 
-    
-    enviar_paquete(paquete, fd_kernel_memory);
-    eliminar_paquete(paquete);
-
-    // 5. Esperamos la confirmación (ACK) de la memoria
-    op_code rta = recibir_operacion(fd_kernel_memory);
-    if (rta == ESCRITURA_OK) {
-        log_info(logger, "MOV_OUT exitoso.");
+    // 1. Traducción (MMU)
+    if (requiere_traduccion) {
+        int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_escribir);
+        if (resultado_traduccion == -1) return; // Hubo SEG_FAULT
+        dir_fisica = (uint32_t)resultado_traduccion;
     } else {
-        log_error(logger, "Fallo al escribir en memoria.");
+        dir_fisica = dir_logica;
     }
+
+    // 2. MAGIA: Escritura consolidada
+    // Le pasamos la dirección de memoria de nuestra variable local 'valor_a_escribir'
+    escribir_memoria_consolidada(dir_fisica, &valor_a_escribir, bytes_a_escribir);
+
+    log_info(logger, "MOV_OUT exitoso. Se escribió %d en Dir Física %d", valor_a_escribir, dir_fisica);
+
+    aumentar_pc();
 }
 
 void sum(char* registro_destino, char* registro_origen) {
@@ -263,74 +432,233 @@ void jnz(char* registro, char* instruccion) {
     log_info(logger, "Ejecutado JNZ: guardado %d en %s", num_instruccion, registro); 
 }
 
-void copy_mem(char* registro_tamanio) {
-    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "COPY_MEM", registro_tamanio);
-    // 1. Averiguamos cuántos bytes copiar leyendo el contenido del registro pasado por parámetro
-    uint32_t bytes_a_copiar = leer_registro(registro_tamanio);
+void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
+    // 1. El tamaño a copiar es el valor GUARDADO adentro del registro
+    uint32_t bytes_a_copiar = leer_valor_registro(registro_tamanio);
     
-    // 2. Buscamos ambas direcciones lógicas
-    uint32_t dir_logica_origen = pcb_actual->registros.si;
-    uint32_t dir_logica_destino = pcb_actual->registros.di;
+    uint32_t dir_logica_origen = pcb_actual->registros.SI;
+    uint32_t dir_logica_destino = pcb_actual->registros.DI;
     
     uint32_t dir_fisica_origen = 0;
     uint32_t dir_fisica_destino = 0;
 
-    int resultado_origen = obtener_direccion_fisica(dir_logica_origen, bytes_a_copiar);
-    if (resultado_origen == -1) return; // SEG FAULT en lectura
-    dir_fisica_origen = (uint32_t)resultado_origen;
+    // 2. Doble Traducción (MMU)
+    if (requiere_traduccion) {
+        int resultado_origen = obtener_direccion_fisica(dir_logica_origen, bytes_a_copiar);
+        if (resultado_origen == -1) return; // SEG FAULT en Lectura
+        dir_fisica_origen = (uint32_t)resultado_origen;
 
-    loguear_escritura_lectura("LEER", dir_fisica_origen, "SI");
-
-    int resultado_destino = obtener_direccion_fisica(dir_logica_destino, bytes_a_copiar);
-    if (resultado_destino == -1) return; // SEG FAULT en escritura
-    dir_fisica_destino = (uint32_t)resultado_destino;
-    loguear_escritura_lectura("ESCRIBIR", dir_fisica_destino, "DI");
-
-    log_info(logger, "Execute COPY_MEM: Copiando %d bytes desde la Dir Física %d hacia la Dir Física %d", 
-             bytes_a_copiar, dir_fisica_origen, dir_fisica_destino);
-
-    // ========================================================
-    // ETAPA A: LEER DE LA MEMORIA ORIGEN
-    // ========================================================
-    t_paquete* paquete_lectura = crear_paquete(LECTURA_MEMORIA);
-    agregar_a_paquete(paquete_lectura, &dir_fisica_origen, sizeof(uint32_t));
-    agregar_a_paquete(paquete_lectura, &bytes_a_copiar, sizeof(uint32_t));
-    
-    enviar_paquete(paquete_lectura, fd_kernel_memory);
-    eliminar_paquete(paquete_lectura);
-
-    op_code rta_lectura = recibir_operacion(fd_kernel_memory);
-    if (rta_lectura == LECTURA_OK) {
-        t_buffer* buffer = recibir_buffer(fd_kernel_memory);
-        
-        // Reservamos un bloque de memoria temporal para guardar lo que llegó
-        void* datos_temporales = malloc(bytes_a_copiar);
-        extraer_de_buffer(buffer, datos_temporales, bytes_a_copiar);
-        destruir_buffer(buffer);
-
-        // ========================================================
-        // ETAPA B: ESCRIBIR EN LA MEMORIA DESTINO
-        // ========================================================
-        t_paquete* paquete_escritura = crear_paquete(ESCRITURA_MEMORIA);
-        agregar_a_paquete(paquete_escritura, &dir_fisica_destino, sizeof(uint32_t));
-        agregar_a_paquete(paquete_escritura, &bytes_a_copiar, sizeof(uint32_t));
-        
-        // Adjuntamos el bloque de memoria que acabamos de leer
-        agregar_a_paquete(paquete_escritura, datos_temporales, bytes_a_copiar);
-        
-        enviar_paquete(paquete_escritura, fd_kernel_memory);
-        eliminar_paquete(paquete_escritura);
-        
-        // Ya lo metimos en el paquete, podemos liberar la caja temporal
-        free(datos_temporales);
-
-        op_code rta_escritura = recibir_operacion(fd_kernel_memory);
-        if (rta_escritura == ESCRITURA_OK) {
-            log_info(logger, "COPY_MEM exitoso.");
-        } else {
-            log_error(logger, "Fallo al escribir en la dirección de destino durante COPY_MEM.");
-        }
+        int resultado_destino = obtener_direccion_fisica(dir_logica_destino, bytes_a_copiar);
+        if (resultado_destino == -1) return; // SEG FAULT en Escritura
+        dir_fisica_destino = (uint32_t)resultado_destino;
     } else {
-        log_error(logger, "Fallo al leer la dirección de origen durante COPY_MEM.");
+        dir_fisica_origen = dir_logica_origen;
+        dir_fisica_destino = dir_logica_destino;
     }
+
+    // 3. LA OPERACIÓN (Lectura y Escritura consolidadas)
+    // Traemos los datos desde el origen...
+    void* datos_temporales = leer_memoria_consolidada(dir_fisica_origen, bytes_a_copiar);
+    
+    if (datos_temporales != NULL) {
+        // ...y los mandamos a escribir al destino
+        escribir_memoria_consolidada(dir_fisica_destino, datos_temporales, bytes_a_copiar);
+        
+        // Limpiamos el transporte
+        free(datos_temporales);
+        
+        log_info(logger, "COPY_MEM exitoso. %d bytes copiados de %d a %d", 
+                 bytes_a_copiar, dir_fisica_origen, dir_fisica_destino);
+    }
+
+    aumentar_pc();
+}
+
+// SYSCALLS
+
+void syscall_sleep_mem_free(int entero_a_enviar, t_syscalls sleep_mem_free) {
+    if(sleep_mem_free == SLEEP)
+        log_info(logger, "## PID: %d - Ejecutando: %s - %d", pcb_actual->pid, "SLEEP", entero_a_enviar);
+    else {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %d", pcb_actual->pid, "MEM_FREE", entero_a_enviar);
+    }
+
+    aumentar_pc();
+
+    // 2. Guardamos los registros actualizados en Memoria
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 3. Armamos el paquete con el formato pedido: [codOp][Syscall][Datos_necesarios]
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = sleep_mem_free;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    agregar_a_paquete(paquete, &sleep_mem_free, sizeof(int));
+
+    // 4. Enviamos al Kernel Scheduler y limpiamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+
+    // 5. Levantamos la bandera para romper el ciclo de instrucción
+    desalojo_por_syscall = true;
+}
+
+void syscall_mutex(char* nombre_mutex, t_syscalls mutex_op) {
+    if(mutex_op == MUTEX_LOCK) {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MUTEX_LOCK", nombre_mutex);
+    }
+    else if (mutex_op == MUTEX_UNLOCK) {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MUTEX_UNLOCK", nombre_mutex);
+    }
+    else {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MUTEX_CREATE", nombre_mutex);
+    }
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = mutex_op;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios]
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    
+    // Al mandar strings, siempre hay que mandar el tamaño + 1 (por el \0)
+    uint32_t longitud_nombre = strlen(nombre_mutex) + 1;
+    agregar_a_paquete(paquete, &longitud_nombre, sizeof(uint32_t));
+    agregar_a_paquete(paquete, nombre_mutex, longitud_nombre);
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_syscalls in_out) {
+    if(in_out == STDIN) {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "STDIN", registro_dir_logica, registro_tamanio);
+    }
+    else {
+        log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "STDOUT", registro_dir_logica, registro_tamanio);
+    }
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    //obtener tamanio y direcciones
+    uint32_t dir_logica = leer_registro(registro_dir_logica);
+    uint32_t tamanio = leer_registro(registro_tamanio);
+
+    uint32_t dir_fisica = obtener_direccion_fisica(dir_logica, tamanio);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = in_out;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_mem_alloc(int id_segmento, int tamanio) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %d %d", pcb_actual->pid, "MEM_ALLOC", id_segmento, tamanio);
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = MEM_ALLOC;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    agregar_a_paquete(paquete, &id_segmento, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_init_proc(char* archivo_instrucciones, int prioridad) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s %d", pcb_actual->pid, "INIT_PROC", archivo_instrucciones, prioridad);
+
+    // 1. PC++ y guardar contexto
+    aumentar_pc();
+
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 2. Armamos el paquete
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = INIT_PROC;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+    uint32_t longitud_nombre = strlen(archivo_instrucciones) + 1;
+    agregar_a_paquete(paquete, &longitud_nombre, sizeof(uint32_t));
+    agregar_a_paquete(paquete, archivo_instrucciones, longitud_nombre);
+    agregar_a_paquete(paquete, &prioridad, sizeof(int));
+
+    // 3. Enviamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+    
+    // 4. Levantamos bandera
+    desalojo_por_syscall = true;
+}
+
+void syscall_exit() {
+    log_info(logger, "## PID: %d - Ejecutando: %s", pcb_actual->pid, "EXIT");
+
+    aumentar_pc();
+
+    // 2. Guardamos los registros actualizados en Memoria
+    actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+
+    // 3. Armamos el paquete con el formato pedido: [codOp][Syscall][Datos_necesarios]
+    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+
+    t_syscalls codigo_syscall = EXIT;
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+
+    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+
+    // 4. Enviamos al Kernel Scheduler y limpiamos
+    enviar_paquete(paquete, fd_kernel_scheduler);
+    eliminar_paquete(paquete);
+
+    // 5. Levantamos la bandera para romper el ciclo de instrucción
+    desalojo_por_syscall = true;
 }
