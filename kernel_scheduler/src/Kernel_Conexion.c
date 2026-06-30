@@ -438,9 +438,34 @@ static void handle_syscall(int socket_cliente){
         break;
     }
     case MEM_ALLOC:{
+        int id_segmento, tamanio;
+        extraer_de_buffer(buffer, &id_segmento, sizeof(int));
+        extraer_de_buffer(buffer, &tamanio, sizeof(int));
+
+        t_paquete* a_enviar = crear_paquete(CREAR_SEGMENTO);
+        agregar_a_paquete(a_enviar, &pid, sizeof(int));
+        agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
+        agregar_a_paquete(a_enviar, &tamanio, sizeof(int));
+
+        enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
+        enviar_proceso_a_cpu(socket_cliente, pcb);
+        eliminar_paquete(a_enviar);
+        eliminar_buffer(buffer);
+        
         break;
     }
     case MEM_FREE:{
+        int id_segmento;
+        extraer_de_buffer(buffer, &id_segmento, sizeof(int));
+
+        t_paquete* a_enviar = crear_paquete(ELIMINAR_SEGMENTO);
+        agregar_a_paquete(a_enviar, &pid, sizeof(int));
+        agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
+
+        enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
+        enviar_proceso_a_cpu(socket_cliente, pcb);
+        eliminar_paquete(a_enviar);
+        eliminar_buffer(buffer);
         break;
     }
     case SLEEP:{
@@ -454,6 +479,7 @@ static void handle_syscall(int socket_cliente){
         mover_exec_a_block(pcb);
 
         liberar_cpu(socket_cliente);
+        eliminar_buffer(buffer);
         break;
     }
     case STDIN:{
@@ -471,6 +497,7 @@ static void handle_syscall(int socket_cliente){
         mover_exec_a_block(pcb);
 
         liberar_cpu(socket_cliente);
+        eliminar_buffer(buffer);
         break;
     }
     case STDOUT:{
@@ -488,6 +515,7 @@ static void handle_syscall(int socket_cliente){
         mover_exec_a_block(pcb);
         
         liberar_cpu(socket_cliente);
+        eliminar_buffer(buffer);
         break;
     }
     case INIT_PROC:{
@@ -500,7 +528,7 @@ static void handle_syscall(int socket_cliente){
         inicializar_creacion_de_proceso(pidNuevoProceso, prioridad, path);
         mover_exec_a_ready(pcb);
         liberar_cpu(socket_cliente);
-
+        eliminar_buffer(buffer);
         break;
     }
     case EXIT:{
@@ -510,6 +538,7 @@ static void handle_syscall(int socket_cliente){
         enviar_paquete(paquete, fd_cliente_kernel_Memory);
         eliminar_paquete(paquete);
         liberar_cpu(socket_cliente);
+        eliminar_buffer(buffer);
         break;
     }
     default:
