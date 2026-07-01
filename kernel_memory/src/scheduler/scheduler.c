@@ -1,6 +1,7 @@
 #include <utils/utils.h>
 #include "scheduler.h"
 #include "../logger/logger.h"
+#include "../procesos/procesos.h"
 
 void pedido_lectura(int socket_scheduler){
 
@@ -56,6 +57,10 @@ void atender_scheduler(int socket_scheduler){
         }
 
         switch(codigo) {
+
+            case CREACION_PROCESO:
+                crear_proceso(socket_scheduler);
+                break;
 
             case LECTURA_MEMORIA:
                 pedido_lectura(socket_scheduler);

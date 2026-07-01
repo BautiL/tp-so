@@ -22,7 +22,42 @@ typedef enum {
     HANDSHAKE_OK = 7,
 
     LECTURA_MEMORIA = 8,
-    ESCRITURA_MEMORIA = 9,
+    LECTURA_OK = 9,
+    ESCRITURA_MEMORIA = 10,
+    ESCRITURA_OK=11,
+
+    //IO
+    EJECUTAR_IO = 12,
+    IO_FINALIZO = 13,
+    
+    //Kernel_Scheduler
+    PROCESS_EXIT = 14,
+    MEMORIA_CORRUPTA= 15,
+    EJECUTAR_PROCESO=16,
+    SOLICITUD=17,
+    
+    //interrupciones
+    INTERRUPCION_FIN_DE_QUANTUM = 18,
+    INTERRUPCION_DESALOJO_POR_PRIORIDAD=19,
+    INTERRUPCION_DESALOJO_POR_COMPACTACION=20,
+    
+    //Syscall
+    SYSCALL = 21, // El paquete de la syscal debe ser [codOp][Syscall][Datos_necesarios]
+    
+    //Respuesta Interrupcion
+    PROCESO_DESALOJADO=22, 
+
+    //para/de kernelMemory
+    SOLICITUD_INSTRUCCION=23,
+    ACTUALIZAR_CONTEXTO=24,
+    CONTEXTO_ACTUALIZADO_OK=25,
+    CONTEXTO_EJECUCION=26,
+    CONSULTA_STICK_POR_DIRECCION=27,
+    RESPUESTA_STICK_INFO=28,
+
+
+    CREACION_PROCESO=29
+
 } op_code;
 typedef struct {
     uint32_t size; // Tamaño del contenido

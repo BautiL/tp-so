@@ -1,5 +1,5 @@
-#ifndef KERNELMEMORY_CONEXION
-#define KERNELMEMORY_CONEXION
+#ifndef KERNEL_MEMORY_CONEXION
+#define KERNEL_MEMORY_CONEXION
 /*
 #include<stdio.h>
 #include<stdlib.h>

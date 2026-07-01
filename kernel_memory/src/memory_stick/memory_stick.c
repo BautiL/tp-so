@@ -8,11 +8,35 @@ void recibir_tamanio(int socket_memory_stick){
     int bytes = recv(socket_memory_stick, &tamanio, sizeof(int), MSG_WAITALL);
 
     t_memory_stick* memory_stick = malloc(sizeof(t_memory_stick));
+    memory_stick->base = memoria->tamanio_total;
     memory_stick->tamanio = tamanio;
-    memory_stick->base = memoria->memory_sticks;
+    memory_stick->limite = memory_stick->base + memory_stick->tamanio;
+
+    t_bloque_memoria* ultimo_bloque = list_get(memoria->bloques_memoria, list_size(memoria->bloques_memoria) - 1);
+
+    bool libre = ultimo_bloque->libre;
+
+    switch (libre){
+        case false:
+            t_bloque_memoria* nuevo_bloque = malloc(sizeof(t_bloque_memoria));
+            nuevo_bloque->base = memoria->tamanio_total;
+            nuevo_bloque->tamanio = tamanio;
+            nuevo_bloque->libre = false;
+            nuevo_bloque->pid = -1;
+            nuevo_bloque->sid = -1;
+            list_add(memoria->bloques_memoria, nuevo_bloque);
+            break;
+    
+        default:
+            ultimo_bloque->tamanio += tamanio  
+            break;
+    }
 
     list_add(memoria->memory_sticks, memory_stick);
     memoria->tamanio_total = memoria->tamanio_total + tamanio;
+
+    //TODO
+    //enviar mensaje a scheduler que hay mas memoria
     //char* respuesta = "OK";
     //send(socket_memory_stick, &respuesta, sizeof(respuesta), 0);
 }
