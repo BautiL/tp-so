@@ -21,6 +21,8 @@ sem_t sem_io_stdin_disponible;
 sem_t sem_io_stdout_disponible;
 sem_t sem_io_sleep_disponible;
 
+sem_t sem_memoria_disponible;
+
 t_list* lista_cpus;
 pthread_mutex_t mutex_cpus = PTHREAD_MUTEX_INITIALIZER;
 sem_t cpus_libres;
@@ -147,6 +149,15 @@ static void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
 static void finalizar_io_pcb(t_pcb* pcb){
 
     limpiarPcb(pcb);
+    pthread_mutex_lock(&mutex_block);
+    estado_proceso estado_actual = pcb->estado;
+
+    if (estado_actual == BLOCK)
+    {
+        pcb->estado = READY; //Para que el temporizador no lo suspenda
+    }
+    
+    pthread_mutex_unlock(&mutex_block);
 
     if (pcb->estado == BLOCK)
     {
@@ -179,6 +190,7 @@ void inicializar_io_y_cpu_lists(){
     sem_init(&sem_io_stdout_disponible, 0, 0);
     sem_init(&sem_io_sleep_disponible, 0, 0);
     sem_init(&cpus_libres, 0, 0);
+    sem_init(&sem_memoria_disponible,0,0);
 }
 // ===================== Conexion con Kernel Memory =====================
 
@@ -231,6 +243,33 @@ void* escuchar_kernel_memory(void* arg){
 
                 t_pcb* pcb = remover_pcb_por_pid(procesos_creandose, pid);
                 agregar_a_new(pcb);
+            }case MEMORIA_DISPONIBLE:{
+                sem_post(&sem_memoria_disponible);
+                break;
+
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                eliminar_buffer(buffer);
+            }
+            case DESUSPENSION_OK:{
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                int pid;
+                extraer_de_buffer(buffer, &pid, sizeof(int));
+                t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
+
+                mover_suspend_ready_a_ready(pcb);
+
+                sem_post(&sem_memoria_disponible);
+                
+                eliminar_buffer(buffer);
+                break;
+            }
+            case DESUSPENCION_NO:{
+                //No desuspende el proceso actual ni tampoco 
+                //activa el mediano plazo, hasta que no vuelva 
+                //a haber un evento de memoria disponible
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                eliminar_buffer(buffer);
+                break;
             }
             default:
                 log_warning(logger,"Operacion desconocida de Memory");

@@ -24,6 +24,8 @@ void liberar_cpu(int socket_cpu);
 void inicializarGestionDeBlockeadosPorIO(void);
 //Planificador largo plazo
 void inicializarPlanificadorLargoPlazo(void);
+//Planificador mediano plazo
+void inicializarPlanificadorMedianoPlazo(void);
 //Planificador corto plazo
 void inicializarPlanificadorCortoPlazo(void);
 

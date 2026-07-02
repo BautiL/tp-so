@@ -36,6 +36,7 @@ extern pthread_mutex_t mutex_io_sleep;
 extern sem_t sem_io_stdin_disponible;
 extern sem_t sem_io_stdout_disponible;
 extern sem_t sem_io_sleep_disponible;
+extern sem_t sem_memoria_disponible;
 
 void conectarse_a_KernelMemory(t_config* config);
 

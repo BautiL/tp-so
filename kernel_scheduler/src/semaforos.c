@@ -1,5 +1,6 @@
 #include "semaforos.h"
 
+
 t_list* lista_mutex_kernel = NULL;
 pthread_mutex_t mutex_lista_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -15,12 +16,15 @@ void inicializar_mutex_kernel(void) {
 // HELPERS
 //==============================================================
 
-static bool tiene_mayor_prioridad(void* a,void* b) {
-
-    t_pcb* pcbA = (t_pcb*) a;
-    t_pcb* pcbB = (t_pcb*) b;
-    // PRIORIDAD MAS CHICA = MAS PRIORIDAD
-    return pcbA->prioridad < pcbB->prioridad;
+static int prioridad_minima_bloqueados(t_list* bloqueados) {
+    int min = 9999;
+    for (int i = 0; i < list_size(bloqueados); i++) {
+        t_pcb* p = list_get(bloqueados, i);
+        if (p->prioridad_original < min) {
+            min = p->prioridad_original;
+        }
+    }
+    return min;
 }
 
 //==============================================================
@@ -35,8 +39,8 @@ t_mutex_kernel* crear_mutex_kernel(char* nombre) {
     nuevo->tomado = false;
     nuevo->owner = NULL;
     nuevo->bloqueados = list_create();
-    pthread_mutex_init(&nuevo->mutexInterno,NULL);
-    
+    pthread_mutex_init(&nuevo->mutexInterno, NULL);
+
     pthread_mutex_lock(&mutex_lista_mutex);
     list_add(lista_mutex_kernel, nuevo);
     pthread_mutex_unlock(&mutex_lista_mutex);
@@ -52,35 +56,26 @@ t_mutex_kernel* buscar_mutex_kernel(char* nombre) {
 
     pthread_mutex_lock(&mutex_lista_mutex);
 
-    for(int i = 0;
-        i < list_size(lista_mutex_kernel);
-        i++) {
+    for (int i = 0; i < list_size(lista_mutex_kernel); i++) {
 
-        t_mutex_kernel* mutex =
-            list_get(lista_mutex_kernel, i);
+        t_mutex_kernel* mutex = list_get(lista_mutex_kernel, i);
 
-        if(strcmp(mutex->nombre,
-                  nombre) == 0) {
+        if (strcmp(mutex->nombre, nombre) == 0) {
 
-            pthread_mutex_unlock(
-                &mutex_lista_mutex
-            );
-
+            pthread_mutex_unlock(&mutex_lista_mutex);
             return mutex;
         }
     }
 
     pthread_mutex_unlock(&mutex_lista_mutex);
-
     return NULL;
 }
-
 
 //==============================================================
 // LOCK
 //==============================================================
 
-void mutex_lock_kernel(t_mutex_kernel* mutex,t_pcb* pcb) {
+void mutex_lock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
 
     pthread_mutex_lock(&mutex->mutexInterno);
 
@@ -88,30 +83,37 @@ void mutex_lock_kernel(t_mutex_kernel* mutex,t_pcb* pcb) {
     // SI ESTA LIBRE
     //==========================================================
 
-    if(!mutex->tomado) {
+    if (!mutex->tomado) {
 
         mutex->tomado = true;
-
         mutex->owner = pcb;
 
-        pthread_mutex_unlock(
-            &mutex->mutexInterno
-        );
-
+        pthread_mutex_unlock(&mutex->mutexInterno);
+        mover_exec_a_ready(pcb);
         return;
     }
 
     //==========================================================
-    // SI ESTA TOMADO
+    // SI ESTA TOMADO → cola FIFO
     //==========================================================
 
-    list_add_sorted(mutex->bloqueados,
-                    pcb,
-                    tiene_mayor_prioridad);
+    list_add(mutex->bloqueados, pcb);
 
-    pthread_mutex_unlock(
-        &mutex->mutexInterno
-    );
+    //==========================================================
+    // HERENCIA DE PRIORIDAD
+    // recalcular el minimo de toda la lista de bloqueados
+    // y asignarselo al owner si corresponde
+    //==========================================================
+
+    int min_prio = prioridad_minima_bloqueados(mutex->bloqueados);
+
+    if (min_prio < mutex->owner->prioridad_original) {
+        mutex->owner->prioridad = min_prio;
+    } else {
+        mutex->owner->prioridad = mutex->owner->prioridad_original;
+    }
+
+    pthread_mutex_unlock(&mutex->mutexInterno);
 
     mover_exec_a_block(pcb);
 }
@@ -120,8 +122,7 @@ void mutex_lock_kernel(t_mutex_kernel* mutex,t_pcb* pcb) {
 // UNLOCK
 //==============================================================
 
-void mutex_unlock_kernel(t_mutex_kernel* mutex,
-                         t_pcb* pcb) {
+void mutex_unlock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
 
     pthread_mutex_lock(&mutex->mutexInterno);
 
@@ -129,46 +130,64 @@ void mutex_unlock_kernel(t_mutex_kernel* mutex,
     // VALIDACION OWNER
     //==========================================================
 
-    if(mutex->owner != pcb) {
-
-        pthread_mutex_unlock(
-            &mutex->mutexInterno
-        );
-
+    if (mutex->owner != pcb) {
+        pthread_mutex_unlock(&mutex->mutexInterno);
         return;
     }
+
+    //==========================================================
+    // RESTAURAR PRIORIDAD ORIGINAL DEL OWNER
+    //==========================================================
+
+    pcb->prioridad = pcb->prioridad_original;
 
     //==========================================================
     // NO HAY BLOQUEADOS
     //==========================================================
 
-    if(list_is_empty(mutex->bloqueados)) {
+    if (list_is_empty(mutex->bloqueados)) {
 
         mutex->tomado = false;
-
         mutex->owner = NULL;
 
-        pthread_mutex_unlock(
-            &mutex->mutexInterno
-        );
-
+        pthread_mutex_unlock(&mutex->mutexInterno);
         return;
     }
 
     //==========================================================
-    // HAY BLOQUEADOS
+    // HAY BLOQUEADOS → FIFO: sacar el primero (indice 0)
     //==========================================================
 
-    t_pcb* siguiente =
-        list_remove(mutex->bloqueados, 0);
-
+    t_pcb* siguiente = list_remove(mutex->bloqueados, 0);
     mutex->owner = siguiente;
 
-    pthread_mutex_unlock(
-        &mutex->mutexInterno
-    );
+    //==========================================================
+    // el nuevo owner hereda prioridad si quedan bloqueados
+    //==========================================================
 
-    mover_block_a_ready(siguiente);
+    if (!list_is_empty(mutex->bloqueados)) {
+        int min_prio = prioridad_minima_bloqueados(mutex->bloqueados);
+        if (min_prio < siguiente->prioridad_original) {
+            siguiente->prioridad = min_prio;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex->mutexInterno);
+
+    pthread_mutex_lock(&mutex_block);
+    estado_proceso estado_actual = siguiente->estado;
+    
+    if (estado_actual == BLOCK) {
+        siguiente->estado = READY; // el temporizador chequea pcb->estado == BLOCK
+    }
+    pthread_mutex_unlock(&mutex_block);
+
+    if (estado_actual == BLOCK){
+        mover_block_a_ready(siguiente);
+    }
+    else if(estado_actual == SUSP_BLOCK){
+        mover_block_a_ready(siguiente);
+    }
 }
 
 //==============================================================
@@ -177,33 +196,12 @@ void mutex_unlock_kernel(t_mutex_kernel* mutex,
 
 void destruir_mutex_kernel(t_mutex_kernel* mutex) {
 
-    if(mutex == NULL) {
+    if (mutex == NULL) {
         return;
     }
 
     free(mutex->nombre);
-
     list_destroy(mutex->bloqueados);
-
-    pthread_mutex_destroy(
-        &mutex->mutexInterno
-    );
-
+    pthread_mutex_destroy(&mutex->mutexInterno);
     free(mutex);
 }
-
-/*
-
-REVISAR EL TEMA MUTEX, POR AHORA ES UN ESQUEMA BASICO.
-No se como ni donde se usan exactamente para saber como 
-funciona, por ende por ahora se inicializa con un nombre,
-en un futuro puede ser un enum que represente un recurso.
-
-La lista de bloqueados de cada semaforos ya esta ordenada 
-por prioridad por ende se puede usar tranquilamente sacando 
-el primer elemento de la lista.
-
-la lista de mutex general, guarda todos los mutex que hay 
-en el sistema.
-
-*/

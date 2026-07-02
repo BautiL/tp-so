@@ -22,6 +22,8 @@ sem_t procesosEnReady;
 sem_t procesosEnNew;
 sem_t procesosEnSuspendReady;
 
+int contador_global_tiempo_suspendido;
+
 static t_estado* crear_estado(estado_proceso nombre) {
     t_estado* estado = malloc(sizeof(t_estado));
     if (estado == NULL) {
@@ -306,6 +308,9 @@ static void* temporizador_suspension(void* arg)
     if(pcb->estado == BLOCK)
     {
         pcb->estado = SUSP_BLOCK;
+
+        pcb->tiempo_suspendido = __sync_fetch_and_add(&contador_global_tiempo_suspendido, 1);
+
         log_info(logger,"## (%d) Pasa del estado BLOCK al estado SUSP_BLOCK",pcb->pid);
         enviar_suspension_a_memoria(pcb->pid);
     }

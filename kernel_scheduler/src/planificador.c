@@ -47,6 +47,7 @@ t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->cadena_Bytes = NULL;
     pcb->tipo_de_io = IO_NINGUNA;
     pcb->estado_de_bloqueo = NO_BLOCK;
+    pcb->tiempo_suspendido = 0;
     pcb->estado = NEW;
     return pcb;
 }
@@ -94,6 +95,62 @@ void inicializarPlanificadorLargoPlazo() {
 //==============Planificador mediano plazo===============
 
 //TODO ES EL QUE PASA DE SUSPEND_READY A READY LOS PROCESOS
+static bool comparar_suspendidos_por_prioridad_y_por_tiempo(void* a, void* b){
+    t_pcb* pcbA = (t_pcb*) a;
+    t_pcb* pcbB = (t_pcb*) b;
+    
+    if (pcbA->prioridad != pcbB->prioridad)
+    {
+        return pcbA->prioridad < pcbB->prioridad;
+    }
+
+    return pcbA->tiempo_suspendido < pcbB->tiempo_suspendido;
+}
+
+static void intentar_desuspender(){
+
+    pthread_mutex_lock(&mutex_suspend_ready);
+    list_sort(estado_suspend_ready->procesos, comparar_suspendidos_por_prioridad_y_por_tiempo);
+    pthread_mutex_unlock(&mutex_suspend_ready);
+
+    t_pcb* pcbAdesuspender = list_get(estado_suspend_ready->procesos, 0);
+
+    t_paquete* a_enviar = crear_paquete(DES_SUPENDER_PROCESO);
+    agregar_a_paquete(a_enviar, &(pcbAdesuspender->pid), sizeof(int));
+    enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
+    eliminar_paquete(a_enviar);
+
+}
+
+void* planificador_mediano_plazo(void* arg) {
+    (void)arg;
+
+    while (1) {
+        // Esperar que haya memoria disponible
+        sem_wait(&sem_memoria_disponible);
+
+        if (bsod_activado) break;
+
+        // Verificar si hay algo que desuspender antes de intentar
+        pthread_mutex_lock(&mutex_suspend_ready);
+        bool hay_suspendidos = !list_is_empty(estado_suspend_ready->procesos);
+        pthread_mutex_unlock(&mutex_suspend_ready);
+
+        if (!hay_suspendidos) {
+            // No hay nadie suspendido, ignorar este evento de memoria
+            continue;
+        }
+        intentar_desuspender();
+    }
+
+    return NULL;
+}
+
+void inicializarPlanificadorMedianoPlazo(){
+    pthread_t hiloPlanificador;
+    pthread_create(&hiloPlanificador, NULL, planificador_mediano_plazo, NULL);
+    pthread_detach(hiloPlanificador);
+}
 
 //==============Planificador corto plazo=================
 typedef struct {
