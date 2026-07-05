@@ -50,7 +50,46 @@ void enviar_suspension_a_memoria(int pid){
     eliminar_paquete(paquete);
 }
 
+//============================Helper=====================================
 
+char* syscall_a_string(t_syscalls syscall){
+    switch (syscall)
+    {
+    case MUTEX_CREATE:
+        return "MUTEX_CREATE";
+        break;
+    case MUTEX_LOCK:
+        return "MUTEX_LOCK";
+        break;
+    case MUTEX_UNLOCK:
+        return "MUTEX_UNLOCK";
+        break;
+    case MEM_ALLOC:
+        return "MEM_ALLOC";
+        break;
+    case MEM_FREE:
+        return "MEM_FREE";
+        break;
+    case SLEEP:
+        return "SLEEP";
+        break;
+    case STDIN:
+        return "STDIN";
+        break;
+    case STDOUT:
+        return "STDOUT";
+        break;
+    case INIT_PROC:
+        return "INIT_PROC";
+        break;
+    case EXIT:
+        return "EXIT";
+        break;
+    default:
+        return "Syscall INVALIDA";
+        break;
+    }
+}
 // ===================== Conexion con Kernel Memory =====================
 t_pcb* remover_pcb_por_pid(t_list* lista, int pid)
 {
@@ -105,6 +144,7 @@ void* escuchar_kernel_memory(void* arg){
                     eliminar_buffer(buffer);
                     break;
                 }
+                log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", pcb->pid);
                 agregar_a_new(pcb);
                 eliminar_buffer(buffer);
                 break;
@@ -139,6 +179,7 @@ void* escuchar_kernel_memory(void* arg){
             }
             case COMPACTACION:{
                 activar_compactacion();
+                log_info(logger, "##Inicio de compactación");
                 usleep(10000);
 
                 pthread_mutex_lock(&mutex_cpus);
@@ -159,7 +200,7 @@ void* escuchar_kernel_memory(void* arg){
             case COMPACTACION_FINALIZADA:{
                 compactacion_activada = false;
                 confirmacion_compactacion_enviada = false;
-
+                log_info(logger,"## Fin de compactación");
                 sem_post(&sem_fin_compactacion); // Deja que el flujo continue, envia los procesos de nuevo a ejecutar
                 sem_post(&sem_memoria_disponible); //Activa la desuspencion de procesos
 
@@ -182,10 +223,7 @@ void conectarse_a_KernelMemory(t_config* config){
     fd_cliente_kernel_Memory = crear_conexion(ip_kernel_Memory,puerto_kernel_Memory);
     if (fd_cliente_kernel_Memory == -1)
     {
-        log_error(logger,
-            "No se pudo establecer conexion con el kernel Memory de ip:%s y puerto %s",
-            ip_kernel_Memory,
-            puerto_kernel_Memory);
+        log_error(logger,"No se pudo establecer conexion con el kernel Memory de ip:%s y puerto %s",ip_kernel_Memory,puerto_kernel_Memory);
 
         limpiar_recursos(config);
 
@@ -300,8 +338,9 @@ static void handle_fin_io(int socket_cliente){
 }
 
 static void handle_handshake_cpu(int socket_cliente){
-    int handshakeCpu = 1;
-    log_info(logger, "## CPU %d Conectada", socket_cliente);
+    int handshakeCpu = 1, id;
+    recv(socket_cliente, &id, sizeof(int), MSG_WAITALL);
+    log_info(logger, "## CPU %d Conectada", id);
 
             send(socket_cliente, &handshakeCpu, sizeof(int),0);
             t_cpu* cpu = malloc(sizeof(t_cpu));
@@ -335,6 +374,7 @@ static void handle_proceso_desalojado(int socket_cliente){
         t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
         
         mover_exec_a_ready(pcb);
+        log_info(logger, "## (%d) - Desalojado por fin de quantum", pid);
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
         break;
@@ -378,9 +418,10 @@ static void handle_syscall(int socket_cliente){
 
     int pid;
     extraer_de_buffer(buffer, &pid, sizeof(int));
-
+    char* sys = syscall_a_string(syscall);
+    log_info(logger, "## (%d) - Solicitó syscall: %s",pid,sys);
+    free(sys);
     t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
-
     switch (syscall)
     {
     case MUTEX_CREATE:{

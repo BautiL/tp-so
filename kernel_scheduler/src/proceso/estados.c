@@ -245,6 +245,7 @@ static void verificar_desalojo_por_prioridad(t_pcb* nuevoEnReady){
 
     if (cpu != NULL)
     {
+        log_info(logger, "## (%d) Prioridad: %d - Desalojado por cola más prioritaria por el proceso %d con prioridad %d",pid_a_desalojar, peor->prioridad, nuevoEnReady->pid, nuevoEnReady->prioridad);
         enviar_interrupcion(cpu, pid_a_desalojar, INTERRUPCION_DESALOJO_POR_PRIORIDAD);
     }
 
@@ -338,9 +339,9 @@ void iniciar_timer_suspension(t_pcb* pcb)
 }
 
 void mover_exec_a_block(t_pcb* proceso) {
+    proceso -> suspension_cancelada = false;
     mover_proceso(proceso, estado_exec, estado_block);
     
-    proceso -> suspension_cancelada = false;
     iniciar_timer_suspension(proceso);
 
     // Postear el semáforo correcto según el motivo de bloqueo

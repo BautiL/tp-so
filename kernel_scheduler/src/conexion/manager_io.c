@@ -75,6 +75,7 @@ void finalizar_io_pcb(t_pcb* pcb)
 
     pthread_mutex_lock(&mutex_block);
 
+    log_info(logger, "## (%d) finalizó IO y pasa a READY / SUSP. READY", pcb->pid);
     estado_proceso estado_actual = pcb->estado;
 
      if (estado_actual == BLOCK)

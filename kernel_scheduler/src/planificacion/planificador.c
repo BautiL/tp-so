@@ -42,7 +42,6 @@ t_pcb* pcb = malloc(sizeof(t_pcb));
 
 void crear_proceso_inicial(char* path) {
     inicializar_creacion_de_proceso(0, 0, path);
-    log_info(logger, "## (0) Se crea el proceso - Estado: NEW");
 }
 
 //=================PLANIFICADOR LARGO PLAZO=========================

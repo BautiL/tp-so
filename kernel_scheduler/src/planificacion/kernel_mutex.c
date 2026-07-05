@@ -5,6 +5,23 @@
 t_list* lista_mutex_kernel = NULL;
 pthread_mutex_t mutex_lista_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+static void cambiar_prioridad(t_pcb* pcb, int nueva_prioridad)
+{
+    if (pcb == NULL)
+    {
+        return;
+    }
+
+    if (pcb->prioridad == nueva_prioridad)
+    {
+        return;
+    }
+
+    log_info(logger,"## (%d) Cambio de prioridad: %d - %d",pcb->pid,pcb->prioridad,nueva_prioridad);
+
+    pcb->prioridad = nueva_prioridad;
+}
+
 //==============================================================
 // INIT
 //==============================================================
@@ -88,7 +105,7 @@ int mutex_lock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
 
         mutex->tomado = true;
         mutex->owner = pcb;
-
+        log_info(logger,"## (%d) Toma el Mutex %s",pcb->pid,mutex->nombre);
         pthread_mutex_unlock(&mutex->mutexInterno);
         return 1;
     }
@@ -108,9 +125,9 @@ int mutex_lock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
     int min_prio = prioridad_minima_bloqueados(mutex->bloqueados);
 
     if (min_prio < mutex->owner->prioridad_original) {
-        mutex->owner->prioridad = min_prio;
+        cambiar_prioridad(mutex->owner, min_prio);
     } else {
-        mutex->owner->prioridad = mutex->owner->prioridad_original;
+        cambiar_prioridad(mutex->owner, mutex->owner->prioridad_original);
     }
 
     pthread_mutex_unlock(&mutex->mutexInterno);
@@ -138,11 +155,12 @@ void mutex_unlock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
         return;
     }
 
+    log_info(logger,"## (%d) Libera el Mutex %s",pcb->pid,mutex->nombre);
     //==========================================================
     // RESTAURAR PRIORIDAD ORIGINAL DEL OWNER
     //==========================================================
 
-    pcb->prioridad = pcb->prioridad_original;
+    cambiar_prioridad(pcb, pcb->prioridad_original);
 
     //==========================================================
     // NO HAY BLOQUEADOS
@@ -163,7 +181,7 @@ void mutex_unlock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
 
     t_pcb* siguiente = list_remove(mutex->bloqueados, 0);
     mutex->owner = siguiente;
-
+    log_info(logger,"## (%d) Toma el Mutex %s",siguiente->pid,mutex->nombre);
     //==========================================================
     // el nuevo owner hereda prioridad si quedan bloqueados
     //==========================================================
@@ -171,7 +189,7 @@ void mutex_unlock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
     if (!list_is_empty(mutex->bloqueados)) {
         int min_prio = prioridad_minima_bloqueados(mutex->bloqueados);
         if (min_prio < siguiente->prioridad_original) {
-            siguiente->prioridad = min_prio;
+            cambiar_prioridad(siguiente,min_prio);
         }
     }
 
@@ -233,7 +251,9 @@ void liberar_mutexes_de_proceso(t_pcb* pcb)
 
         if (mutex->owner == pcb)
         {
-            pcb->prioridad = pcb->prioridad_original;
+            log_info(logger,"## (%d) Libera el Mutex %s",pcb->pid,mutex->nombre);
+
+            cambiar_prioridad(pcb, pcb->prioridad_original);
 
             if (list_is_empty(mutex->bloqueados))
             {
@@ -247,13 +267,15 @@ void liberar_mutexes_de_proceso(t_pcb* pcb)
                 mutex->owner = siguiente;
                 mutex->tomado = true;
 
+                log_info(logger,"## (%d) Toma el Mutex %s",siguiente->pid,mutex->nombre);
+
                 if (!list_is_empty(mutex->bloqueados))
                 {
                     int min_prio =prioridad_minima_bloqueados(mutex->bloqueados);
                     
                     if (min_prio < siguiente->prioridad_original)
                     {
-                        siguiente->prioridad = min_prio;
+                        cambiar_prioridad(siguiente, min_prio);
                     }
                 }
 
@@ -293,19 +315,17 @@ void liberar_mutexes_de_proceso(t_pcb* pcb)
             {
                 int min_prio = prioridad_minima_bloqueados(mutex->bloqueados);
 
-                if (list_is_empty(
-                        mutex->bloqueados))
+                if (list_is_empty(mutex->bloqueados))
                 {
-                    mutex->owner->prioridad =
-                        mutex->owner->prioridad_original;
+                    cambiar_prioridad(mutex->owner, mutex->owner->prioridad_original);
                 }
                 else if (min_prio <mutex->owner->prioridad_original)
                 {
-                    mutex->owner->prioridad =min_prio;
+                    cambiar_prioridad(mutex->owner, min_prio);
                 }
                 else
                 {
-                    mutex->owner->prioridad =mutex->owner->prioridad_original;
+                    cambiar_prioridad(mutex->owner, mutex->owner->prioridad_original);
                 }
             }
         }
