@@ -1,4 +1,7 @@
 #include "estados.h"
+#include "conexion/conexion.h"
+#include "conexion/manager_cpu.h"
+#include "planificacion/kernel_mutex.h"
 
 t_estado *estado_new = NULL;
 t_estado *estado_ready = NULL;
@@ -102,7 +105,6 @@ static t_cola_prioridad* obtener_cola_ready_por_prioridad(int prioridad){
 
     return list_get(estado_ready->colas_prioridad,prioridad);
 }
-
 
 
 static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_destino) {
@@ -215,6 +217,7 @@ static t_pcb* obtener_proceso_menos_prioritario_en_exec(void){
 }
 
 static void verificar_desalojo_por_prioridad(t_pcb* nuevoEnReady){
+
     if(nuevoEnReady == NULL){
         return;
     }
@@ -278,6 +281,7 @@ void mover_new_a_ready(t_pcb* proceso) {
 }
 
 void mover_ready_a_exit(t_pcb* proceso) {
+    liberar_mutexes_de_proceso(proceso);
     mover_proceso(proceso, estado_ready, estado_exit);
 }
 
@@ -290,33 +294,36 @@ void mover_exec_a_ready(t_pcb* proceso) {
     sem_post(&procesosEnReady);
 }
 
-void enviar_suspension_a_memoria(int pid)
-{
-    t_paquete* paquete = crear_paquete(SUSPENDER_PROCESO);
-    agregar_a_paquete(paquete,&pid,sizeof(int));
-    enviar_paquete(paquete,fd_cliente_kernel_Memory);
-    eliminar_paquete(paquete);
-}
-
 static void* temporizador_suspension(void* arg)
 {
-    t_pcb* pcb = (t_pcb*) arg;
+    t_pcb* pcb = (t_pcb*)arg;
 
     usleep(timeout * 1000);
 
+    bool suspender = false;
+
     pthread_mutex_lock(&mutex_block);
-    if(pcb->estado == BLOCK)
+
+    if(pcb->estado == BLOCK && !pcb->suspension_cancelada)
     {
         pcb->estado = SUSP_BLOCK;
 
-        pcb->tiempo_suspendido = __sync_fetch_and_add(&contador_global_tiempo_suspendido, 1);
+        pcb->tiempo_suspendido =__sync_fetch_and_add(&contador_global_tiempo_suspendido,1);
 
-        log_info(logger,"## (%d) Pasa del estado BLOCK al estado SUSP_BLOCK",pcb->pid);
+        suspender = true;
+    }
+
+    pthread_mutex_unlock(&mutex_block);
+
+    if(suspender)
+    {
+        log_info(logger,"## (%d) Pasa del estado BLOCK al estado SUSP_BLOCK", pcb->pid);
         enviar_suspension_a_memoria(pcb->pid);
     }
-    pthread_mutex_unlock(&mutex_block);
+
     return NULL;
 }
+
 
 void iniciar_timer_suspension(t_pcb* pcb)
 {
@@ -333,6 +340,7 @@ void iniciar_timer_suspension(t_pcb* pcb)
 void mover_exec_a_block(t_pcb* proceso) {
     mover_proceso(proceso, estado_exec, estado_block);
     
+    proceso -> suspension_cancelada = false;
     iniciar_timer_suspension(proceso);
 
     // Postear el semáforo correcto según el motivo de bloqueo
@@ -357,6 +365,7 @@ void mover_exec_a_block(t_pcb* proceso) {
 }
 
 void mover_exec_a_exit(t_pcb* proceso) {
+    liberar_mutexes_de_proceso(proceso);
     mover_proceso(proceso, estado_exec, estado_exit);
 }
 
@@ -370,6 +379,7 @@ void mover_block_a_ready(t_pcb* proceso) {
 }
 
 void mover_block_a_exit(t_pcb* proceso) {
+    liberar_mutexes_de_proceso(proceso);
     mover_proceso(proceso, estado_block, estado_exit);
 }
 
@@ -401,6 +411,30 @@ void mover_suspend_ready_a_ready(t_pcb* proceso)
     }
 
     sem_post(&procesosEnReady);
+}
+
+void mover_de_exec_al_principio_de_la_cola_ready(t_pcb* pcb){
+    pthread_mutex_lock(&mutex_exec);
+    list_remove_element(estado_exec->procesos, pcb);
+    pthread_mutex_unlock(&mutex_exec);
+
+    pcb->estado = READY;
+
+    pthread_mutex_lock(&mutex_ready);
+    
+    if (algoritmo_actual == MULTINIVEL) {
+        t_cola_prioridad* cola = obtener_cola_ready_por_prioridad(pcb->prioridad);
+         if (cola == NULL) {
+            log_error(logger,"Prioridad invalida: %d",pcb->prioridad);
+            abort();
+        }
+        list_add_in_index(cola->procesos,0,pcb);
+     }else{
+        list_add_in_index(estado_ready->procesos,0,pcb);
+     }
+    pthread_mutex_unlock(&mutex_ready);
+    sem_post(&procesosEnReady);
+    log_info(logger, "## (%d) Pasa del estado %s al estado %s",pcb->pid, estado_a_string(EXEC), estado_a_string(READY));
 }
 
 //==================Mover toda la lista a exit (PARA BSOD)====================================
@@ -438,4 +472,30 @@ void mover_todos_a_exit(t_estado* estado){
         }
     }
     pthread_mutex_unlock(mutex);
+}
+
+//HELPERS
+
+t_pcb* buscar_pcb_por_pid(int pid, t_estado* estado){
+    t_pcb* pcb = NULL;
+    for(int i = 0; i < list_size(estado->procesos); i++){
+        t_pcb* actual =list_get(estado->procesos,i);
+
+        if(actual == NULL){
+            continue;
+        }
+        if(actual->pid == pid){
+            pcb = actual;
+            break;
+        }
+    }
+    return pcb;
+}
+
+t_pcb* buscar_pcb_block_por_pid(int pid){
+    return buscar_pcb_por_pid(pid, estado_block);
+}
+
+t_pcb* buscar_pcb_exec_por_pid(int pid){
+    return buscar_pcb_por_pid(pid, estado_exec);
 }

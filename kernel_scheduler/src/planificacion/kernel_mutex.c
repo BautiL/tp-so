@@ -1,5 +1,6 @@
-#include "semaforos.h"
-
+#include "kernel_mutex.h"
+#include "proceso/estados.h"
+#include "conexion/conexion.h"
 
 t_list* lista_mutex_kernel = NULL;
 pthread_mutex_t mutex_lista_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -75,7 +76,7 @@ t_mutex_kernel* buscar_mutex_kernel(char* nombre) {
 // LOCK
 //==============================================================
 
-void mutex_lock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
+int mutex_lock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
 
     pthread_mutex_lock(&mutex->mutexInterno);
 
@@ -89,8 +90,7 @@ void mutex_lock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
         mutex->owner = pcb;
 
         pthread_mutex_unlock(&mutex->mutexInterno);
-        mover_exec_a_ready(pcb);
-        return;
+        return 1;
     }
 
     //==========================================================
@@ -114,8 +114,11 @@ void mutex_lock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
     }
 
     pthread_mutex_unlock(&mutex->mutexInterno);
-
+    
+    pcb->estado_de_bloqueo= BLOCK_ESPERANDO_MUTEX;
     mover_exec_a_block(pcb);
+    
+    return 0;
 }
 
 //==============================================================
@@ -175,18 +178,25 @@ void mutex_unlock_kernel(t_mutex_kernel* mutex, t_pcb* pcb) {
     pthread_mutex_unlock(&mutex->mutexInterno);
 
     pthread_mutex_lock(&mutex_block);
+
     estado_proceso estado_actual = siguiente->estado;
-    
-    if (estado_actual == BLOCK) {
-        siguiente->estado = READY; // el temporizador chequea pcb->estado == BLOCK
+
+     if (estado_actual == BLOCK)
+    {
+        siguiente->suspension_cancelada = true;
     }
+
     pthread_mutex_unlock(&mutex_block);
 
-    if (estado_actual == BLOCK){
+    if (estado_actual == BLOCK)
+    {
         mover_block_a_ready(siguiente);
+        siguiente->estado_de_bloqueo = NO_BLOCK;
     }
-    else if(estado_actual == SUSP_BLOCK){
-        mover_block_a_ready(siguiente);
+    else if (estado_actual == SUSP_BLOCK)
+    {
+        mover_suspend_block_a_suspend_ready(siguiente);
+        siguiente->estado_de_bloqueo = NO_BLOCK;
     }
 }
 
@@ -204,4 +214,102 @@ void destruir_mutex_kernel(t_mutex_kernel* mutex) {
     list_destroy(mutex->bloqueados);
     pthread_mutex_destroy(&mutex->mutexInterno);
     free(mutex);
+}
+
+
+void liberar_mutexes_de_proceso(t_pcb* pcb)
+{
+    pthread_mutex_lock(&mutex_lista_mutex);
+
+    for (int i = 0; i < list_size(lista_mutex_kernel); i++)
+    {
+        t_mutex_kernel* mutex = list_get(lista_mutex_kernel, i);
+
+        pthread_mutex_lock(&mutex->mutexInterno);
+
+        //==================================================
+        // SI ES OWNER DEL MUTEX
+        //==================================================
+
+        if (mutex->owner == pcb)
+        {
+            pcb->prioridad = pcb->prioridad_original;
+
+            if (list_is_empty(mutex->bloqueados))
+            {
+                mutex->owner = NULL;
+                mutex->tomado = false;
+            }
+            else
+            {
+                t_pcb* siguiente = list_remove(mutex->bloqueados, 0);
+
+                mutex->owner = siguiente;
+                mutex->tomado = true;
+
+                if (!list_is_empty(mutex->bloqueados))
+                {
+                    int min_prio =prioridad_minima_bloqueados(mutex->bloqueados);
+                    
+                    if (min_prio < siguiente->prioridad_original)
+                    {
+                        siguiente->prioridad = min_prio;
+                    }
+                }
+
+                pthread_mutex_unlock(&mutex->mutexInterno);
+
+                pthread_mutex_lock(&mutex_block);
+
+                estado_proceso estado_actual =siguiente->estado;
+
+                if (estado_actual == BLOCK)
+                {
+                    siguiente->suspension_cancelada = true;
+                }
+
+                pthread_mutex_unlock(&mutex_block);
+
+                if (estado_actual == BLOCK)
+                {
+                    mover_block_a_ready(siguiente);
+                    siguiente->estado_de_bloqueo = NO_BLOCK;
+                }
+                else if (estado_actual == SUSP_BLOCK)
+                {
+                    mover_suspend_block_a_suspend_ready(siguiente);
+
+                    siguiente->estado_de_bloqueo = NO_BLOCK;
+                }
+                continue;
+            }
+        }
+        //==================================================
+        // SI ESTABA ESPERANDO ESTE MUTEX
+        //==================================================
+        if (list_remove_element(mutex->bloqueados,pcb))
+        {
+            if (mutex->owner != NULL)
+            {
+                int min_prio = prioridad_minima_bloqueados(mutex->bloqueados);
+
+                if (list_is_empty(
+                        mutex->bloqueados))
+                {
+                    mutex->owner->prioridad =
+                        mutex->owner->prioridad_original;
+                }
+                else if (min_prio <mutex->owner->prioridad_original)
+                {
+                    mutex->owner->prioridad =min_prio;
+                }
+                else
+                {
+                    mutex->owner->prioridad =mutex->owner->prioridad_original;
+                }
+            }
+        }
+        pthread_mutex_unlock(&mutex->mutexInterno);
+    }
+    pthread_mutex_unlock(&mutex_lista_mutex);
 }

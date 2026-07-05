@@ -4,6 +4,9 @@ char** queues_algorithms = NULL;
 int cantidad_colas = 0;
 bool queue_preemption = false;
 int timeout = 0;
+bool compactacion_activada = false;
+bool confirmacion_compactacion_enviada = false;
+sem_t sem_fin_compactacion;
 
 t_algoritmo_planificacion string_a_algoritmo(char* algoritmo){
 
@@ -54,40 +57,10 @@ void cargar_variables(t_config* config){
     timeout = config_get_int_value(config, "SUSPENSION_TIMEOUT");
 }  
 
-t_cpu* buscar_cpu_por_pid(int pid){
-
-    pthread_mutex_lock(&mutex_cpus);
-    for(int i = 0; i < list_size(lista_cpus); i++){
-
-        t_cpu* cpu = list_get(lista_cpus,i);
-
-        if(cpu != NULL && cpu->pid_ejecutando == pid){
-            pthread_mutex_unlock(&mutex_cpus);
-            return cpu;
-        }
-    }
-    pthread_mutex_unlock(&mutex_cpus);
-    return NULL;
+void activar_compactacion(){
+    compactacion_activada = true;
 }
 
-bool existe_cpu_libre(){
-
-    bool libre = false;
-    pthread_mutex_lock(&mutex_cpus);
-    for(int i = 0; i < list_size(lista_cpus); i++){
-        t_cpu* cpu = list_get(lista_cpus,i);
-        if(cpu != NULL && cpu->libre){
-            libre = true;
-            break;
-        }
-    }
-    pthread_mutex_unlock(&mutex_cpus);
-    return libre;
-}
-
-void enviar_interrupcion(t_cpu* cpu, int pid,op_code code) {
-    t_paquete* paquete = crear_paquete(code);
-    agregar_a_paquete(paquete, &pid, sizeof(int));
-    enviar_paquete(paquete, cpu->socket);
-    eliminar_paquete(paquete);
+void desactivar_compactacion(){
+    compactacion_activada = false;
 }

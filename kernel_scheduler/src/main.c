@@ -1,8 +1,11 @@
 #include <utils/hello.h>
-#include "Kernel_Conexion.h"
-#include "planificador.h"
+#include "conexion/conexion.h"
+#include "conexion/manager_cpu.h"
+#include "conexion/manager_io.h"
+#include "planificacion/planificador.h"
+#include "proceso/estados.h"
+#include "planificacion/kernel_mutex.h"
 #include "globals.h"
-#include "estados.h"
 
 t_log* logger = NULL;
 bool bsod_activado = false;
@@ -27,7 +30,9 @@ int main(int argc, char* argv[]) {
     inicializar_Estados_y_Semaforos();
     inicializar_mutex_kernel();
     //Inicializa la lista de io , para guardar todas las instancias
-    inicializar_io_y_cpu_lists();
+    inicializar_io();
+    inicializar_cpu();
+    inicializar_listas_y_semaforos_auxiliares_de_conexion();
 
 //=============PARTE PLANIFICACION=====================
 

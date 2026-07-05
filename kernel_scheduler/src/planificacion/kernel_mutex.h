@@ -1,14 +1,12 @@
-#ifndef SEMAFOROS_H
-#define SEMAFOROS_H
+#ifndef KERNEL_MUTEX_H
+#define KERNEL_MUTEX_H
 
 #include <stdbool.h>
 #include <pthread.h>
 #include <commons/collections/list.h>
 #include "pcb.h"
-#include "estados.h"
 
 typedef struct {
-
     char* nombre;
     bool tomado;
     t_pcb* owner;
@@ -34,11 +32,13 @@ t_mutex_kernel* crear_mutex_kernel(char* nombre);
 t_mutex_kernel* buscar_mutex_kernel(char* nombre);
 
 //Lock y unlock
-void mutex_lock_kernel(t_mutex_kernel* mutex,t_pcb* pcb);
+int mutex_lock_kernel(t_mutex_kernel* mutex,t_pcb* pcb);
 
 void mutex_unlock_kernel(t_mutex_kernel* mutex,t_pcb* pcb);
 
 //Liberacion
 void destruir_mutex_kernel(t_mutex_kernel* mutex);
+
+void liberar_mutexes_de_proceso(t_pcb* pcb);
 
 #endif

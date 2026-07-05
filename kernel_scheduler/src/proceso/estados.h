@@ -5,11 +5,9 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include <commons/collections/list.h>
-#include <semaphore.h>
 #include "pcb.h"
 #include "globals.h"
 
-extern int fd_cliente_kernel_Memory;
 typedef struct estado
 {
     estado_proceso estado;
@@ -65,6 +63,9 @@ void mover_ready_a_exec(t_pcb* proceso);
 //EXEC->READY
 void mover_exec_a_ready(t_pcb* proceso);
 
+//EXEC-> PRINCIPIO DE READY
+void mover_de_exec_al_principio_de_la_cola_ready(t_pcb* pcb);
+
 //EXEC->BLOCK
 void mover_exec_a_block(t_pcb* proceso);
 
@@ -87,10 +88,12 @@ void mover_a_exit_desde_estado(t_pcb* pcb, estado_proceso estado_origen);
 
 void mover_todos_a_exit(t_estado* estado);
 
+void mover_de_exec_al_principio_de_la_cola_ready(t_pcb* pcb);
+
+t_pcb* buscar_pcb_por_pid(int pid, t_estado* estado);
+
+t_pcb* buscar_pcb_block_por_pid(int pid);
+
+t_pcb* buscar_pcb_exec_por_pid(int pid);
+
 #endif
-
-
-// Para manejar el estado bloqueado pienso lo siguiente, crear un nuevo hilo que haga lo sig 
-//While estado_block -> procesos != vacio ,  busco una io vacia el la lista de ios y mando a ejecutar a la io;
-//cuando io finalizo escucho en el hilo, y toco la lista de ios con un semaforo mutex para liberar la io.  
-// ALGO ASI PODRIA SER EL FLUJO

@@ -1,199 +1,57 @@
-#include "Kernel_Conexion.h"
-#include "planificador.h"
-#include "estados.h"
-
+#include "conexion.h"
+#include "proceso/estados.h"
+#include "manager_io.h"
+#include "manager_cpu.h"
+#include "globals.h"
+#include "planificacion/planificador.h"
+#include "planificacion/kernel_mutex.h"
 
 int fd_servidor_kernel = -1;
 int fd_cliente_kernel_Memory = -1;
 
-//Lista de instancias de io
-t_list* lista_io_stdin;
-t_list* lista_io_stdout;
-t_list* lista_io_sleep;
-
-//Semaforos para las listas de io
-pthread_mutex_t mutex_io_stdin = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_io_stdout = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_io_sleep = PTHREAD_MUTEX_INITIALIZER;
-
-//Semaforo para ios disponibles
-sem_t sem_io_stdin_disponible;
-sem_t sem_io_stdout_disponible;
-sem_t sem_io_sleep_disponible;
-
-sem_t sem_memoria_disponible;
-
-t_list* lista_cpus;
-pthread_mutex_t mutex_cpus = PTHREAD_MUTEX_INITIALIZER;
-sem_t cpus_libres;
-
 t_list* procesos_creandose = NULL;
 pthread_mutex_t mutex_procesos_creandose = PTHREAD_MUTEX_INITIALIZER;
 
-// ===================== Helpers internos =====================
-static t_pcb* buscar_pcb_por_pid(int pid, t_estado* estado){
-    t_pcb* pcb = NULL;
-    for(int i = 0; i < list_size(estado->procesos); i++){
-        t_pcb* actual =list_get(estado->procesos,i);
-
-        if(actual == NULL){
-            continue;
-        }
-        if(actual->pid == pid){
-            pcb = actual;
-            break;
-        }
-    }
-    return pcb;
-}
-
-static t_pcb* buscar_pcb_block_por_pid(int pid){
-    return buscar_pcb_por_pid(pid, estado_block);
-}
-
-static t_pcb* buscar_pcb_exec_por_pid(int pid){
-    return buscar_pcb_por_pid(pid, estado_exec);
-}
-
-static t_io* buscar_io_por_socket(t_list* listaIO, int socket_io){
-    for(int i= 0 ; i < list_size(listaIO); i++){
-        t_io* io = list_get(listaIO, i);
-
-        if (io != NULL && io->socket == socket_io)
-        {
-            return io;
-        }
-    }
-    return NULL;
-}
-
-static t_cpu* buscar_cpu_por_socket(int socket_cpu){
-    for(int i= 0 ; i < list_size(lista_cpus); i++){
-        t_cpu* cpu = list_get(lista_cpus, i);
-
-        if (cpu != NULL && cpu->socket == socket_cpu)
-        {
-            return cpu;
-        }
-    }
-    return NULL;
-}
-
-static void eliminar_cpu(t_cpu* cpu){
-    pthread_mutex_lock(&mutex_cpus);
-    bool removida = list_remove_element(lista_cpus,cpu);
-    pthread_mutex_unlock(&mutex_cpus);
-
-    if(removida){
-        close(cpu->socket);
-        free(cpu);
-    }
-}
-
-static void liberar_io(tipo_io tipo,int socket_io){
-
-    pthread_mutex_t* mutex = obtener_mutex_io(tipo);
-    t_list* lista_io = obtener_lista_io(tipo);
-    sem_t* sem_io = obtener_sem_io(tipo);
-
-    t_io* io =  buscar_io_por_socket(lista_io,socket_io);
-    pthread_mutex_lock(mutex);
-    if(io != NULL){
-        io->libre = true;
-    }
-    pthread_mutex_unlock(mutex);
-    sem_post(sem_io);
-}
-
-static void limpiarPcb(t_pcb *pcb){
-    free(pcb->cadena_Bytes); 
-    pcb->cadena_Bytes= NULL;
-    pcb->registro_direccion_fisica = 0;
-    pcb->cantidad_de_Bytes = 0;
-    pcb->milisegundos = 0;
-    pcb->tipo_de_io = IO_NINGUNA;
-    pcb->estado_de_bloqueo = NO_BLOCK;
-    pcb->socket_io_asignada = -1;
-}
-
-static void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
-    switch(pcb->tipo_de_io){
-        case IO_STDIN: {
-            int cantidadDeBytes;
-            extraer_de_buffer(buffer,&cantidadDeBytes,sizeof(int));
-
-            char* bytes =malloc(cantidadDeBytes);
-            extraer_de_buffer(buffer,bytes,cantidadDeBytes);
+sem_t sem_memoria_disponible;
 
 
-            t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
-            agregar_a_paquete(paquete,&(pcb->registro_direccion_fisica),sizeof(uint32_t));
-            agregar_a_paquete(paquete, &cantidadDeBytes, sizeof(int));
-            agregar_a_paquete(paquete, bytes,cantidadDeBytes);
-            
-            enviar_paquete(paquete, fd_cliente_kernel_Memory);
-            
-            free(bytes);
-            eliminar_paquete(paquete);
-            break;
-        }
-        case IO_SLEEP:
-            break;
-        case IO_STDOUT:
-            break;
-        case IO_NINGUNA:
-            break;
-    }
-}
+// ===================== INICIALIZACION =====================
 
-static void finalizar_io_pcb(t_pcb* pcb){
-
-    limpiarPcb(pcb);
-    pthread_mutex_lock(&mutex_block);
-    estado_proceso estado_actual = pcb->estado;
-
-    if (estado_actual == BLOCK)
-    {
-        pcb->estado = READY; //Para que el temporizador no lo suspenda
-    }
-    
-    pthread_mutex_unlock(&mutex_block);
-
-    if (pcb->estado == BLOCK)
-    {
-        mover_block_a_ready(pcb);
-    }
-    else if(pcb->estado == SUSP_BLOCK){
-        mover_suspend_block_a_suspend_ready(pcb);
-    }
-}
-
-static void manejar_fin_io(t_pcb *pcb, int socket_cliente,t_buffer* buffer){
-    
-    liberar_io(pcb->tipo_de_io, socket_cliente);
-
-    procesar_respuesta_io(pcb, buffer);
-
-    finalizar_io_pcb(pcb);
-}
-
-// ===================== Inicializacion de semaforos y listas de IO =====================
-void inicializar_io_y_cpu_lists(){
-
-    lista_io_stdin = list_create();
-    lista_io_stdout = list_create();
-    lista_io_sleep = list_create();
-    lista_cpus = list_create();
+void inicializar_listas_y_semaforos_auxiliares_de_conexion(){
     procesos_creandose = list_create();
-
-    sem_init(&sem_io_stdin_disponible, 0, 0);
-    sem_init(&sem_io_stdout_disponible, 0, 0);
-    sem_init(&sem_io_sleep_disponible, 0, 0);
-    sem_init(&cpus_libres, 0, 0);
     sem_init(&sem_memoria_disponible,0,0);
+    sem_init(&sem_fin_compactacion, 0, 0);
 }
-// ===================== Conexion con Kernel Memory =====================
 
+//===========================ENVIO==================================
+void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
+    t_paquete* paquete = crear_paquete(EJECUTAR_PROCESO);
+    agregar_a_paquete(paquete, &pcb->pid, sizeof(int));
+    enviar_paquete(paquete, cpu_socket);
+    eliminar_paquete(paquete);
+
+    log_info(logger, "## (%d) Enviado a CPU %d", pcb->pid, cpu_socket);
+}
+
+void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
+    t_paquete* rutaInicial = crear_paquete(CREAR_PROCESO);
+    agregar_a_paquete(rutaInicial, &pid, sizeof(int));
+    int len = strlen(path) + 1;
+    agregar_a_paquete(rutaInicial, &len, sizeof(int));
+    agregar_a_paquete(rutaInicial, path, len);
+    enviar_paquete(rutaInicial, fd_cliente_kernel_Memory);
+    eliminar_paquete(rutaInicial);
+}
+
+void enviar_suspension_a_memoria(int pid){
+    t_paquete* paquete = crear_paquete(SUSPENDER_PROCESO);
+    agregar_a_paquete(paquete,&pid,sizeof(int));
+    enviar_paquete(paquete,fd_cliente_kernel_Memory);
+    eliminar_paquete(paquete);
+}
+
+
+// ===================== Conexion con Kernel Memory =====================
 t_pcb* remover_pcb_por_pid(t_list* lista, int pid)
 {
     for(int i = 0; i < list_size(lista); i++)
@@ -240,21 +98,29 @@ void* escuchar_kernel_memory(void* arg){
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 int pid;
                 extraer_de_buffer(buffer, &pid, sizeof(int));
-
+                pthread_mutex_lock(&mutex_procesos_creandose);
                 t_pcb* pcb = remover_pcb_por_pid(procesos_creandose, pid);
+                pthread_mutex_unlock(&mutex_procesos_creandose);
+                if(pcb == NULL){
+                    eliminar_buffer(buffer);
+                    break;
+                }
                 agregar_a_new(pcb);
-            }case MEMORIA_DISPONIBLE:{
-                sem_post(&sem_memoria_disponible);
+                eliminar_buffer(buffer);
                 break;
-
+            }case MEMORIA_DISPONIBLE:{
+                //todo como memoria disponible puede ser que sea una compactacion, en caso de que compactacion este activada
+                //actuar, si no se esta compactando no actuar (Al final lo hacemos en otro opcode)
+                sem_post(&sem_memoria_disponible);
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 eliminar_buffer(buffer);
+                break;
             }
             case DESUSPENSION_OK:{
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 int pid;
                 extraer_de_buffer(buffer, &pid, sizeof(int));
-                t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
+                t_pcb* pcb = buscar_pcb_por_pid(pid, estado_suspend_ready);
 
                 mover_suspend_ready_a_ready(pcb);
 
@@ -263,10 +129,40 @@ void* escuchar_kernel_memory(void* arg){
                 eliminar_buffer(buffer);
                 break;
             }
-            case DESUSPENCION_NO:{
+            case DESUSPENSION_NO:{
                 //No desuspende el proceso actual ni tampoco 
                 //activa el mediano plazo, hasta que no vuelva 
                 //a haber un evento de memoria disponible
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                eliminar_buffer(buffer);
+                break;
+            }
+            case COMPACTACION:{
+                activar_compactacion();
+                usleep(10000);
+
+                pthread_mutex_lock(&mutex_cpus);
+                for (int i = 0; i < cantidad_total_cpus; i++)
+                {
+                    t_cpu* cpu = list_get(lista_cpus,i);
+                    if (cpu->pid_ejecutando == -1)
+                    {
+                        continue;
+                    }
+                    enviar_interrupcion(cpu,cpu->pid_ejecutando,INTERRUPCION_DESALOJO_POR_COMPACTACION);
+                }
+                pthread_mutex_unlock(&mutex_cpus);
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                eliminar_buffer(buffer);
+                break;
+            }
+            case COMPACTACION_FINALIZADA:{
+                compactacion_activada = false;
+                confirmacion_compactacion_enviada = false;
+
+                sem_post(&sem_fin_compactacion); // Deja que el flujo continue, envia los procesos de nuevo a ejecutar
+                sem_post(&sem_memoria_disponible); //Activa la desuspencion de procesos
+
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 eliminar_buffer(buffer);
                 break;
@@ -309,6 +205,7 @@ void conectarse_a_KernelMemory(t_config* config){
     pthread_create(&hilo_memory,NULL,escuchar_kernel_memory,NULL);
     pthread_detach(hilo_memory);    
 }
+
 // ===================== Servidor del Kernel =====================
 void iniciar_servidor_Kernel(t_config* config){
     //Busco ip y puerto de escucha
@@ -418,6 +315,11 @@ static void handle_handshake_cpu(int socket_cliente){
             list_add(lista_cpus,cpu);
             pthread_mutex_unlock(&mutex_cpus);
             sem_post(&cpus_libres); 
+
+            pthread_mutex_lock(&mutex_cantidad_total_cpus);
+            cantidad_total_cpus++;
+            pthread_mutex_unlock(&mutex_cantidad_total_cpus);
+
 }
 
 static void handle_proceso_desalojado(int socket_cliente){
@@ -432,7 +334,6 @@ static void handle_proceso_desalojado(int socket_cliente){
     case DESALOJO_POR_FIN_DE_QUANTUM:{
         t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
         
-
         mover_exec_a_ready(pcb);
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
@@ -447,7 +348,22 @@ static void handle_proceso_desalojado(int socket_cliente){
         break;
     }
     case DESALOJO_POR_COMPACTACION:{
-        //TODO
+        t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
+
+        mover_de_exec_al_principio_de_la_cola_ready(pcb);
+        liberar_cpu(socket_cliente);
+        eliminar_buffer(buffer);
+
+        int libres;
+        sem_getvalue(&cpus_libres, &libres);
+        if (libres >= cantidad_total_cpus && !confirmacion_compactacion_enviada)
+        {
+            confirmacion_compactacion_enviada = true;
+            t_paquete* paquete = crear_paquete(LISTO_PARA_COMPACTAR);
+            enviar_paquete(paquete, fd_cliente_kernel_Memory);
+            eliminar_paquete(paquete);
+        }
+        eliminar_buffer(buffer);
         break;
     }
     default:
@@ -468,12 +384,53 @@ static void handle_syscall(int socket_cliente){
     switch (syscall)
     {
     case MUTEX_CREATE:{
+        char* nombre = extraer_string_de_buffer(buffer);
+        t_mutex_kernel* mutex = crear_mutex_kernel(nombre);
+        free(nombre);
+        if (mutex == NULL)
+        {
+            log_warning(logger, "Error creando mutex");
+        }
+        if(buscar_cpu_por_socket(socket_cliente) == NULL){
+            mover_exec_a_ready(pcb);
+        }else {
+            enviar_proceso_a_cpu(socket_cliente, pcb);
+        }
+        eliminar_buffer(buffer);
         break;
     }
     case MUTEX_LOCK:{
+        char* nombre = extraer_string_de_buffer(buffer);
+        t_mutex_kernel* mutex = buscar_mutex_kernel(nombre);
+        free(nombre);
+
+        int respuesta = mutex_lock_kernel(mutex, pcb);
+
+        if (respuesta)
+        {
+            if(buscar_cpu_por_socket(socket_cliente) == NULL){
+                mover_exec_a_ready(pcb);
+            }else {
+                enviar_proceso_a_cpu(socket_cliente, pcb);
+            }
+        }
+        eliminar_buffer(buffer);
         break;
     }
     case MUTEX_UNLOCK:{
+        char* nombre = extraer_string_de_buffer(buffer);
+        t_mutex_kernel* mutex = buscar_mutex_kernel(nombre);
+        free(nombre);
+        mutex_unlock_kernel(mutex, pcb);
+        
+        if(buscar_cpu_por_socket(socket_cliente) == NULL){
+            mover_exec_a_ready(pcb);
+        }
+        else {
+            enviar_proceso_a_cpu(socket_cliente, pcb);
+        }
+
+        eliminar_buffer(buffer);
         break;
     }
     case MEM_ALLOC:{
@@ -487,7 +444,14 @@ static void handle_syscall(int socket_cliente){
         agregar_a_paquete(a_enviar, &tamanio, sizeof(int));
 
         enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
-        enviar_proceso_a_cpu(socket_cliente, pcb);
+        
+        if(buscar_cpu_por_socket(socket_cliente) == NULL){
+            mover_exec_a_ready(pcb);
+        }
+        else {
+            enviar_proceso_a_cpu(socket_cliente, pcb);
+        }
+        
         eliminar_paquete(a_enviar);
         eliminar_buffer(buffer);
         
@@ -502,7 +466,14 @@ static void handle_syscall(int socket_cliente){
         agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
 
         enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
-        enviar_proceso_a_cpu(socket_cliente, pcb);
+        
+        if(buscar_cpu_por_socket(socket_cliente) == NULL){
+            mover_exec_a_ready(pcb);
+        }
+        else {
+            enviar_proceso_a_cpu(socket_cliente, pcb);
+        }
+
         eliminar_paquete(a_enviar);
         eliminar_buffer(buffer);
         break;
@@ -568,6 +539,7 @@ static void handle_syscall(int socket_cliente){
         mover_exec_a_ready(pcb);
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
+        free(path);
         break;
     }
     case EXIT:{
@@ -583,7 +555,6 @@ static void handle_syscall(int socket_cliente){
     default:
         break;
     }
-
 }
 
 void *atender_cliente(void* args){
@@ -602,14 +573,16 @@ void *atender_cliente(void* args){
             //Eliminar de la lista de io si se desconecta una io. TODO
             t_cpu* cpu = buscar_cpu_por_socket(socket_cliente);
             if (cpu != NULL)
-            {
+            {    
                 if (cpu->pid_ejecutando != -1)
                 {
                     t_pcb * pcb = buscar_pcb_exec_por_pid(cpu->pid_ejecutando);
                     if (pcb!= NULL)
                     {
-                        mover_exec_a_ready(pcb);
+                        mover_exec_a_exit(pcb);
                     }
+                }else{
+                    sem_wait(&cpus_libres);
                 }
                 eliminar_cpu(cpu);
             }
@@ -645,6 +618,7 @@ void *atender_cliente(void* args){
     }
     return NULL;
 }
+
 // ===================== Limpieza y utilidades =====================
 void limpiar_recursos(t_config *config){
     // Cerrar conexión con Kernel Memory
