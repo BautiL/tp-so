@@ -205,6 +205,10 @@ void eliminar_buffer(t_buffer* buffer) {
     free(buffer);
 }
 
+void destruir_buffer(t_buffer* buffer) {
+    eliminar_buffer(buffer);
+}
+
 int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger){
     //Envio el modulo desde el cual se envia el mensaje 
     if(send(socket_cliente, &codigoOperacion,sizeof(op_code), 0) == -1){

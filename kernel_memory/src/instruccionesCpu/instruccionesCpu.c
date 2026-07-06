@@ -5,7 +5,7 @@
 
 void enviar_instruccion(int socket, char* instruccion) {
 
-    op_code codigo = RESPUESTA_INSTRUCCION;
+    op_code codigo = SOLICITUD_INSTRUCCION;
 
     int size = strlen(instruccion) + 1;
  
@@ -90,7 +90,7 @@ void atender_cpu(int socket_cpu) {
 
         switch(codigo) {
 
-            case PEDIR_INSTRUCCION:
+            case SOLICITUD_INSTRUCCION:
                 manejar_pedido_instruccion(socket_cpu);
                 break;
 

@@ -1,3 +1,9 @@
+#ifndef CHECK_INTERRUPT_H_
+#define CHECK_INTERRUPT_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
 typedef enum {
     INT_QUANTUM,
     INT_DESALOJO_USUARIO,
@@ -6,3 +12,5 @@ typedef enum {
 
 void* manejar_interrupt(void* arg);
 bool check_interrupt();
+
+#endif

@@ -1,51 +1,58 @@
 #include <utils/utils.h>
 #include <commons/log.h>
+#include <commons/string.h>
+#include <string.h>
 #include "procesos.h"
 #include "../logger/logger.h"
 #include "../estructuras/estructuras.h"
 
-char* obtener_instrucciones(char* path) {
+static void liberar_contexto(t_contexto* contexto) {
+    if (contexto == NULL) {
+        return;
+    }
 
-    char path[100];
+    if (contexto->tabla_segmentos != NULL) {
+        dictionary_destroy(contexto->tabla_segmentos);
+    }
+
+    free(contexto);
+}
+
+static void liberar_tabla_segmentos(t_list* tabla_segmentos) {
+    if (tabla_segmentos != NULL) {
+        list_destroy(tabla_segmentos);
+    }
+}
+
+t_list* obtener_instrucciones(char* path) {
     t_list* instrucciones = list_create();
-
-    //printf(path, "instruccion%d.txt");
     FILE* archivo = fopen(path, "r");
 
-    if (archivo == NULL)
-        return strdup("ERROR");
+    if (archivo == NULL) {
+        list_add(instrucciones, strdup("ERROR"));
+        return instrucciones;
+    }
 
     char linea[256];
-    int linea_actual = 0;
 
     while (fgets(linea, sizeof(linea), archivo)) {
         linea[strcspn(linea, "\n")] = '\0';
-
-        strdup(linea);
-
-        list_add(instrucciones, linea);
-
-        linea_actual++;
+        list_add(instrucciones, strdup(linea));
     }
 
     fclose(archivo);
-
     return instrucciones;
 }
 
-void registrar_proceso(t_proceso* proceso){
+void registrar_proceso(t_proceso* proceso) {
     char* pid = string_itoa(proceso->pid);
 
-    dictionary_put(
-        memoria->procesos,
-        pid,
-        proceso
-    );
+    dictionary_put(memoria->procesos, pid, proceso);
 
     free(pid);
 }
 
-void eliminar_proceso(uint32_t pid){
+void eliminar_proceso(uint32_t pid) {
     char* key = string_itoa(pid);
 
     t_proceso* proceso = dictionary_remove(memoria->procesos, key);
@@ -55,9 +62,8 @@ void eliminar_proceso(uint32_t pid){
         return;
     }
 
-    //faltan estas funciones
     liberar_contexto(proceso->contexto);
-    liberar_tabla_segmentos(proceso->tabla_segmentos);
+    liberar_tabla_segmentos(proceso->instrucciones);
 
     free(proceso);
     free(key);
@@ -66,17 +72,15 @@ void eliminar_proceso(uint32_t pid){
 t_proceso* buscar_proceso(uint32_t pid) {
     char* key = string_itoa(pid);
 
-    t_proceso proceso = dictionary_get(memoria->procesos, key);
+    t_proceso* proceso = dictionary_get(memoria->procesos, key);
 
     free(key);
 
     return proceso;
 }
 
-void crear_proceso(uint32_t pid, char* path){
-    
-    //creo el contexto del proceso inicializando todos los registros y la tabla de segmentos
-    t_contexto* contexto = malloc(sizeof(t_contexto));
+void crear_proceso(uint32_t pid, char* path) {
+    t_contexto* contexto = calloc(1, sizeof(t_contexto));
     contexto->pc = 0;
     contexto->ax = 0;
     contexto->bx = 0;
@@ -88,18 +92,15 @@ void crear_proceso(uint32_t pid, char* path){
     contexto->edx = 0;
     contexto->si = 0;
     contexto->di = 0;
+    contexto->tabla_segmentos = dictionary_create();
 
-    contexto->tabla_segmentos = dictionary_create(); //o list_create()
-    
-    //creo la estructura del proceso y asocio datos
-    t_proceso* proceso = malloc(sizeof(t_proceso));
+    t_proceso* proceso = calloc(1, sizeof(t_proceso));
     proceso->pid = pid;
     proceso->path_codigo = path;
     proceso->instrucciones = list_create();
     proceso->contexto = contexto;
     proceso->suspendido = false;
-    proceso->instrucciones = obtener_instrucciones(pid, path);
+    proceso->instrucciones = obtener_instrucciones(path);
 
-    //guardo el proceso en el dictionary de procesos con clave valor
     registrar_proceso(proceso);
 }

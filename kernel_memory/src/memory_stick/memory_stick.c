@@ -7,9 +7,11 @@ void recibir_tamanio(int socket_memory_stick){
     int tamanio;
     int bytes = recv(socket_memory_stick, &tamanio, sizeof(int), MSG_WAITALL);
 
-    t_memory_stick* memory_stick = malloc(sizeof(t_memory_stick));
+    t_info_stick* memory_stick = malloc(sizeof(t_info_stick));
+    memory_stick->socket_fd = socket_memory_stick;
+    memory_stick->base = memoria->tamanio_total;
+    memory_stick->limite = memoria->tamanio_total + tamanio;
     memory_stick->tamanio = tamanio;
-    memory_stick->base = memoria->memory_sticks;
 
     list_add(memoria->memory_sticks, memory_stick);
     memoria->tamanio_total = memoria->tamanio_total + tamanio;
@@ -25,15 +27,17 @@ void recibir_bytes_lectura(int socket_memory_stick){
     uint32_t bytes_lectura = extraer_uint32_del_buffer(buffer);
 
     t_paquete* paquete = crear_paquete(LECTURA_OK);
-    agregar_a_paquete(paquete, pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, cantidad_bytes, sizeof(uint32_t));
-    agregar_a_paquete(paquete, bytes_lectura, sizeof(uint32_t));
+    uint32_t pid_value = pid;
+    uint32_t cantidad_bytes_value = cantidad_bytes;
+    uint32_t bytes_lectura_value = bytes_lectura;
+    agregar_a_paquete(paquete, &pid_value, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &cantidad_bytes_value, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &bytes_lectura_value, sizeof(uint32_t));
 
-    //enviar a scheduler pero necesito el socket
-    enviar_paquete(paquete, socket_scheduler);
+    // TODO: forward this response to the scheduler once a dispatcher socket is available.
 
     eliminar_paquete(paquete);
-    destruir_buffer(buffer);
+    eliminar_buffer(buffer);
 };
 
 
@@ -53,7 +57,7 @@ void atender_memory_stick(int socket_memory_stick){
 
         switch(codigo) {
 
-            case TAMAÑO_MEMORY_STICK:
+            case CONSULTA_STICK_POR_DIRECCION:
                 recibir_tamanio(socket_memory_stick);
                 break;
 

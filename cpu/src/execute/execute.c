@@ -10,6 +10,14 @@ void loguear_escritura_lectura(char* leer_escribir, uint32_t dir_fisica, char* v
     log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %s", pcb_actual->pid, leer_escribir, dir_fisica, valor);
 }
 
+void escribir_valor_registro(char* nombre_registro, uint32_t valor) {
+    escribir_registro(nombre_registro, valor);
+}
+
+uint32_t leer_valor_registro(char* nombre_registro) {
+    return leer_registro(nombre_registro);
+}
+
 int obtener_tamanio_registro(char* registro) {
     if(registro[0] == 'E' || registro[0] == 'S' || registro[0] == 'P' || (registro[0] == 'D' && registro[1] == 'I')) {
         return 4;
@@ -80,7 +88,7 @@ void escribir_registro(char* nombre_registro, uint32_t valor) {
         pcb_actual->registros.di = valor;
     }
 
-    return 0;
+    return;
 }
 
 uint32_t leer_registro(char* nombre_registro) {
@@ -152,7 +160,7 @@ t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
         uint32_t base = extraer_uint32_del_buffer(buffer);
         uint32_t limite = extraer_uint32_del_buffer(buffer);
         uint32_t tamanio = extraer_uint32_del_buffer(buffer);
-        destruir_buffer(buffer);
+        eliminar_buffer(buffer);
 
         // 3. ¡Nos conectamos en vivo al nuevo módulo!
         int nuevo_fd = crear_conexion(ip_nuevo_stick, puerto_nuevo_stick);
@@ -256,7 +264,7 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
             
             void* fragmento_recibido = malloc(bytes_a_pedir_ahora);
             extraer_de_buffer(buffer, fragmento_recibido, bytes_a_pedir_ahora);
-            destruir_buffer(buffer);
+            eliminar_buffer(buffer);
             
             memcpy((char*)buffer_consolidado + bytes_ya_leidos, fragmento_recibido, bytes_a_pedir_ahora);
             free(fragmento_recibido);
@@ -308,7 +316,7 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
             eliminar_paquete(paquete_error);
             
             desalojo_por_error = true;
-            return NULL;
+            return;
         }
 
         // 2. MATEMÁTICA: Vemos cuánto podemos meter en este stick
@@ -377,7 +385,7 @@ void set(char* registro, char* valor) {
 
 void mov_in(char* registro_destino, bool requiere_traduccion) {
     uint32_t bytes_a_leer = obtener_tamanio_registro(registro_destino);
-    uint32_t dir_logica = pcb_actual->registros.SI;
+    uint32_t dir_logica = pcb_actual->registros.si;
     uint32_t dir_fisica = 0;
 
     // 1. Traducción (MMU)
@@ -410,7 +418,7 @@ void mov_out(char* registro_origen, bool requiere_traduccion) {
     uint32_t bytes_a_escribir = obtener_tamanio_registro(registro_origen);
     uint32_t valor_a_escribir = leer_valor_registro(registro_origen);
     
-    uint32_t dir_logica = pcb_actual->registros.DI;
+    uint32_t dir_logica = pcb_actual->registros.di;
     uint32_t dir_fisica = 0;
 
     // 1. Traducción (MMU)
@@ -480,8 +488,8 @@ void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
     // 1. El tamaño a copiar es el valor GUARDADO adentro del registro
     uint32_t bytes_a_copiar = leer_valor_registro(registro_tamanio);
     
-    uint32_t dir_logica_origen = pcb_actual->registros.SI;
-    uint32_t dir_logica_destino = pcb_actual->registros.DI;
+    uint32_t dir_logica_origen = pcb_actual->registros.si;
+    uint32_t dir_logica_destino = pcb_actual->registros.di;
     
     uint32_t dir_fisica_origen = 0;
     uint32_t dir_fisica_destino = 0;
@@ -520,7 +528,7 @@ void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
 
 // SYSCALLS
 
-void syscall_sleep_mem_free(int entero_a_enviar, t_syscalls sleep_mem_free) {
+void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free) {
     if(sleep_mem_free == SLEEP)
         log_info(logger, "## PID: %d - Ejecutando: %s - %d", pcb_actual->pid, "SLEEP", entero_a_enviar);
     else {
@@ -626,7 +634,7 @@ void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_sysc
     desalojo_por_syscall = true;
 }
 
-void syscall_mem_alloc(int id_segmento, int tamanio) {
+void syscall_mem_alloc(uint32_t id_segmento, uint32_t tamanio) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %d %d", pcb_actual->pid, "MEM_ALLOC", id_segmento, tamanio);
 
     // 1. PC++ y guardar contexto
@@ -653,7 +661,7 @@ void syscall_mem_alloc(int id_segmento, int tamanio) {
     desalojo_por_syscall = true;
 }
 
-void syscall_init_proc(char* archivo_instrucciones, int prioridad) {
+void syscall_init_proc(char* archivo_instrucciones, uint32_t prioridad) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %s %d", pcb_actual->pid, "INIT_PROC", archivo_instrucciones, prioridad);
 
     // 1. PC++ y guardar contexto

@@ -1,7 +1,8 @@
-#ifndef EXECUTE_H_
-#define EXECUTE_H_
+#ifndef DECODE_H_
+#define DECODE_H_
 
 #include <stdint.h>
+#include <stdbool.h>
 
 void decode(char* instruccion);
 char** preparar_instruccion(char* instruccion);

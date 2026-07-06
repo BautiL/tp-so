@@ -20,14 +20,14 @@ typedef struct {
 extern t_registros registros_cpu;
 
 typedef enum {
-    SET,
-    SUM,
-    SUB,
-    JNZ,
-    IO_GEN_SLEEP,
-    MOV_IN,
-    MOV_OUT,
-    EXIT
+    OP_SET,
+    OP_SUM,
+    OP_SUB,
+    OP_JNZ,
+    OP_IO_GEN_SLEEP,
+    OP_MOV_IN,
+    OP_MOV_OUT,
+    OP_EXIT
 } t_op_code_instruccion;
 
 typedef struct {
@@ -47,7 +47,7 @@ typedef struct {
     t_list* tabla_segmentos;
 } t_pcb;
 
-extern t_pcb pcb_actual;
+extern t_pcb* pcb_actual;
 
 typedef struct {
     uint32_t pid;

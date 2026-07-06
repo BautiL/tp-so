@@ -12,7 +12,7 @@
 #include "check_interrupt/check.h"
 #include "instrucciones/instrucciones.h"
 
-extern logger;
+extern t_log* logger;
 
 extern int fd_kernel_scheduler;
 extern int fd_kernel_memory;
@@ -21,6 +21,7 @@ extern int fd_memory_stick;
 extern uint32_t tam_max_segmento;
 extern t_pcb* pcb_actual;
 extern bool desalojo_por_syscall;
+extern bool desalojo_por_error;
 
 // Tus nuevas variables globales reemplazan a TAM_STICK y fd_memory_stick
 extern t_list* lista_sticks;

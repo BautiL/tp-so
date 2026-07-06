@@ -14,7 +14,7 @@ void* manejar_interrupt(void* arg) {
         op_code operacion = recibir_operacion(fd_kernel_scheduler);
         log_warning(logger, "## Interrupción recibida");
 
-        if (operacion == FIN_DE_QUANTUM) {
+        if (operacion == INTERRUPCION_FIN_DE_QUANTUM) {
             t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
             uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
             eliminar_buffer(buffer);
@@ -23,7 +23,7 @@ void* manejar_interrupt(void* arg) {
             pthread_mutex_lock(&mutex_interrupcion);
             hay_interrupcion = true;
             pid_a_interrumpir = pid_recibido;
-            motivo_actual = FIN_DE_QUANTUM;
+            motivo_actual = INT_QUANTUM;
             pthread_mutex_unlock(&mutex_interrupcion);
             
             log_warning(logger, "Llegó interrupción de Quantum para PID: %d", pid_recibido);

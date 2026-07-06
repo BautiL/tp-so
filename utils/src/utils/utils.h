@@ -77,6 +77,8 @@ typedef enum {
     ESCRITURA_SWAP_OK = 45,
 
     DESALOJO_ERROR_FISICO = 46,
+    SOLICITUD_CONTEXTO = 47,
+    INFO_SWAP = 48,
 } op_code;
 
 typedef enum{
@@ -173,6 +175,7 @@ void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio);
 char* extraer_string_de_buffer(t_buffer* buffer);
 
 void eliminar_buffer(t_buffer* buffer);
+void destruir_buffer(t_buffer* buffer);
 
 /**
  * @name cliente_Handshake

@@ -4,6 +4,7 @@
 #include "KernelMemory_conexion.h"
 #include "instruccionesCpu/instruccionesCpu.h"
 #include "scheduler/scheduler.h"
+#include "memory_stick/memory_stick.h"
 #include "logger/logger.h"
 
 void devolver_handshake(int socket_cliente) {
@@ -48,7 +49,7 @@ void atender_cliente_nuevo(void* arg) {
         case HANDSHAKE_KERNEL_SCHEDULER:
             log_info(logger, "Handshake recibido: Scheduler.");
             devolver_handshake(socket_cliente);
-            atender_kernel(socket_cliente);
+            atender_scheduler(socket_cliente);
             break;
 
         case HANDSHAKE_MEMORY_STICK:

@@ -13,7 +13,9 @@ FILE* archivo_swap;
 uint32_t tamanio_swap;
 uint32_t tamanio_bloque;
 
-void inicializar_archivo_swap(char* path, uint32_t size, uint32_t block_size) {
+extern int fd_cliente_KernelMemory;
+
+void inicializar_archivo_swap(char* path, uint32_t size, uint32_t block_size, t_log* logger) {
     tamanio_swap = size;
     tamanio_bloque = block_size;
 
@@ -148,11 +150,11 @@ int main(int argc, char* argv[]) {
     t_paquete* paquete_info = crear_paquete(INFO_SWAP); // Creá este enum en tu utils.h
     agregar_a_paquete(paquete_info, &tamanio_swap, sizeof(uint32_t));
     agregar_a_paquete(paquete_info, &tamanio_bloque, sizeof(uint32_t));
-    enviar_paquete(paquete_info, conexion_kernel);
+    enviar_paquete(paquete_info, fd_cliente_KernelMemory);
     eliminar_paquete(paquete_info);
 
     // 6. TRABAMOS LA EJECUCIÓN ACÁ: Escuchamos pedidos hasta que se corte la conexión
-    atender_peticion_kernel_memory(conexion_kernel, logger);
+    atender_peticion_kernel_memory(fd_cliente_KernelMemory, logger);
 
     // 7. Cerrar todo (Solo llega acá si Kernel Memory se desconecta)
     if (archivo_swap != NULL) {

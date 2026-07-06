@@ -9,7 +9,7 @@
 #include "instrucciones/instrucciones.h"
 #include "cpu.h"
 
-logger = NULL;
+t_log* logger = NULL;
 char* id = NULL;
 char* config_name = NULL;
 // FDs de servidores
@@ -31,7 +31,7 @@ void conectarse_a_servidores(t_config* config, t_log* logger) {
     if (fd_kernel_memory != -1) {
         log_info(logger, "Conectado a Kernel Memory (FD: %d)", fd_kernel_memory);
         send(fd_kernel_memory, &cpu_id, sizeof(op_code), 0);
-        recv(fd_kernel_memory, &tam_max_segmento, sizeof(uint32_t), MSG_WAITALL)
+        recv(fd_kernel_memory, &tam_max_segmento, sizeof(uint32_t), MSG_WAITALL);
     }
 
     // 2. Conexión a Kernel Scheduler

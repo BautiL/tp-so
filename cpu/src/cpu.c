@@ -9,6 +9,10 @@
 #include "instrucciones/instrucciones.h"
 #include "cpu.h"
 
+bool desalojo_por_syscall = false;
+bool desalojo_por_error = false;
+t_list* lista_sticks = NULL;
+
 void actualizar_contexto_en_memoria(t_pcb* pcb, int socket_memoria) {
     log_info(logger, "Enviando contexto actualizado a Memoria para el PID: %d", pcb->pid);
 

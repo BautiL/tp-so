@@ -4,19 +4,13 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <commons/collections/list.h>
+#include "instrucciones/instrucciones.h"
 
 // El struct que devuelve separar_direccion()
 typedef struct {
     uint32_t numero_segmento;
     uint32_t desplazamiento;
 } t_direccion_logica_separada;
-
-// El struct de la tabla (si no lo tenés en tu utils.h)
-typedef struct {
-    uint32_t id;
-    uint32_t direccion_base;
-    uint32_t tamanio;
-} t_segmento;
 
 // Firmas
 t_direccion_logica_separada separar_direccion(uint32_t dir, uint32_t tam);

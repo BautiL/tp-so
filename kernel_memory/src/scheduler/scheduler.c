@@ -10,16 +10,19 @@ void pedido_lectura(int socket_scheduler){
     uint32_t direccion_fisica = extraer_uint32_del_buffer(buffer);
     uint32_t cantidad_bytes = extraer_uint32_del_buffer(buffer);
 
-    t_paquete* paquete = crear_paquete(LEER_MEMORY_STICK);
-    agregar_a_paquete(paquete, pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, direccion_fisica, sizeof(uint32_t));
-    agregar_a_paquete(paquete, cantidad_bytes, sizeof(uint32_t));
+    t_paquete* paquete = crear_paquete(CONSULTA_STICK_POR_DIRECCION);
+    uint32_t pid_value = pid;
+    uint32_t direccion_fisica_value = direccion_fisica;
+    uint32_t cantidad_bytes_value = cantidad_bytes;
+    agregar_a_paquete(paquete, &pid_value, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &direccion_fisica_value, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &cantidad_bytes_value, sizeof(uint32_t));
 
     //se debe calcular a que memory stick llamar y enviar el paquete
     //enviar_paquete(paquete, socket de memory stick);
 
     eliminar_paquete(paquete);
-    destruir_buffer(buffer);
+    eliminar_buffer(buffer);
 }
 
 void pedido_escritura(int socket_scheduler){
@@ -29,16 +32,19 @@ void pedido_escritura(int socket_scheduler){
     uint32_t cantidad_bytes = extraer_uint32_del_buffer(buffer);
     uint32_t bytes_escritura = extraer_uint32_del_buffer(buffer);
 
-    t_paquete* paquete = crear_paquete(ESCRIBIR_MEMORY_STICK);
-    agregar_a_paquete(paquete, direccion_fisica, sizeof(uint32_t));
-    agregar_a_paquete(paquete, cantidad_bytes, sizeof(uint32_t));
-    agregar_a_paquete(paquete, bytes_escritura, sizeof(uint32_t));
+    t_paquete* paquete = crear_paquete(CONSULTA_STICK_POR_DIRECCION);
+    uint32_t direccion_fisica_value = direccion_fisica;
+    uint32_t cantidad_bytes_value = cantidad_bytes;
+    uint32_t bytes_escritura_value = bytes_escritura;
+    agregar_a_paquete(paquete, &direccion_fisica_value, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &cantidad_bytes_value, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &bytes_escritura_value, sizeof(uint32_t));
 
     //se debe calcular a que memory stick/s llamar y enviar el paquete
     //enviar_paquete(paquete, socket/s de memory stick/s);
 
     eliminar_paquete(paquete);
-    destruir_buffer(buffer);
+    eliminar_buffer(buffer);
 }
 
 void atender_scheduler(int socket_scheduler){
