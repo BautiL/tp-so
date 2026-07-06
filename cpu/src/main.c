@@ -168,8 +168,10 @@ int main(int argc, char* argv[]) {
                 while (!fin_de_proceso) {
                     fetch(); // Ahora usará la red internamente
                     
-                    if(check_interrupt()) {
+                    if(desalojo_por_syscall || desalojo_por_error || check_interrupt()) {
                         fin_de_proceso = true;
+                        desalojo_por_syscall = false;
+                        desalojo_por_error = false;
                     }
                 }
 

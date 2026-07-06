@@ -20,7 +20,13 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
     switch (cod_op) {
         case HANDSHAKE_CPU:
             log_info(logger, "Nueva CPU conectada al Memory Stick!");
-            // Responder OK...
+            // 1. Definimos la respuesta usando el enum de operaciones de tu utils.h
+            op_code respuesta = HANDSHAKE_OK; 
+            
+            // 2. Enviamos el código crudo a través del socket
+            if (send(socket_cliente, &respuesta, sizeof(op_code), 0) != sizeof(op_code)) {
+                log_error(logger, "Error al enviar confirmación de handshake a la CPU.");
+            }
             break;
 
         case LECTURA_MEMORIA: {

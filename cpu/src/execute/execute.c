@@ -21,12 +21,24 @@ int obtener_tamanio_registro(char* registro) {
 
 int obtener_direccion_fisica(uint32_t dir_logica, uint32_t bytes_a_operar) {
     
-    t_direccion_logica_separada dir_split = separar_direccion(dir_logica, tam_max_segmento);
+    t_direccion_logica_separada dir_split = separar_direccion(dir_logica, tam_max_segmento); // Ojo que tam_max_segmento lo manda Kernel Memory
     
     if (verificar_segmentation_fault(dir_split, bytes_a_operar, pcb_actual->tabla_segmentos)) {
         log_error(logger, "SEGMENTATION FAULT en el proceso %d", pcb_actual->pid);
-        // Acá deberías setear tu motivo de desalojo global
-        // ej: motivo_actual = DESALOJO_SEG_FAULT;
+        
+        // 1. Guardamos el contexto actual en el Kernel Memory
+        actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+        
+        // 2. Armamos el paquete para avisarle al Scheduler que este proceso murió
+        t_paquete* paquete = crear_paquete(DESALOJO_POR_SEG_FAULT); // Usá el enum que tengas definido
+        agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
+        enviar_paquete(paquete, fd_kernel_scheduler);
+        eliminar_paquete(paquete);
+        
+        // 3. Levantamos una bandera global para frenar el ciclo de la CPU
+        desalojo_por_error = true; 
+        
+        // 4. Retornamos -1 para que la instrucción (MOV_IN, COPY_MEM) aborte su ejecución local
         return -1; 
     }
     
@@ -190,16 +202,30 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
 
     while (bytes_restantes > 0) {
         
-        // 1. ENRUTAMIENTO: ¿A qué stick le toca esta parte?
+        // 1. ENRUTAMIENTO
         t_info_stick* stick_actual = buscar_stick_por_direccion(dir_actual);
         
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no existe en ningún Memory Stick.", dir_actual);
-            // Acá deberías liberar la memoria, abortar y desalojar
-            break;
+            
+            // -- MANEJO DE ERROR FATAL --
+            free(buffer_consolidado); // 1. Liberar memoria
+            
+            // 2. Desalojar
+            actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+            
+            t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO); // (Ajustá este enum al tuyo)
+            agregar_a_paquete(paquete_error, &(pcb_actual->pid), sizeof(uint32_t));
+            enviar_paquete(paquete_error, fd_kernel_scheduler);
+            eliminar_paquete(paquete_error);
+            
+            desalojo_por_error = true; 
+            
+            // 3. Abortar
+            return NULL; 
         }
 
-        // 2. MATEMÁTICA NUEVA: Calculamos espacio libre usando los límites del struct
+        // 2. MATEMÁTICA NUEVA
         uint32_t espacio_libre_en_stick = stick_actual->limite - dir_actual;
         
         uint32_t bytes_a_pedir_ahora;
@@ -212,7 +238,7 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
         log_info(logger, "Fragmento: Pidiendo %d bytes a la dir %d (Stick ID: %d)", 
                  bytes_a_pedir_ahora, dir_actual, stick_actual->id);
 
-        // 3. OPERATORIA DE RED (¡Usando el FD del stick específico!)
+        // 3. OPERATORIA DE RED
         t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
         agregar_a_paquete(paquete, &dir_actual, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_pedir_ahora, sizeof(uint32_t));
@@ -228,19 +254,27 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
         if (rta == LECTURA_OK) {
             t_buffer* buffer = recibir_buffer(stick_actual->socket_fd);
             
-            // Extraemos los bytes crudos que nos mandó este Memory Stick
             void* fragmento_recibido = malloc(bytes_a_pedir_ahora);
             extraer_de_buffer(buffer, fragmento_recibido, bytes_a_pedir_ahora);
             destruir_buffer(buffer);
             
-            // Pegamos el pedacito en nuestra caja grande consolidada
             memcpy((char*)buffer_consolidado + bytes_ya_leidos, fragmento_recibido, bytes_a_pedir_ahora);
             free(fragmento_recibido);
             
         } else {
             log_error(logger, "Error al leer del Memory Stick ID %d", stick_actual->id);
-            // Acá podrías abortar, desalojar o manejar el error
-            break;
+            
+            // -- MANEJO DE ERROR FATAL (Idéntico al de arriba) --
+            free(buffer_consolidado);
+            actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+            
+            t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO);
+            agregar_a_paquete(paquete_error, &(pcb_actual->pid), sizeof(uint32_t));
+            enviar_paquete(paquete_error, fd_kernel_scheduler);
+            eliminar_paquete(paquete_error);
+            
+            desalojo_por_error = true;
+            return NULL;
         }
 
         // Actualización para la siguiente vuelta
@@ -264,7 +298,17 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no existe para escribir.", dir_actual);
-            break;
+            // -- MANEJO DE ERROR FATAL (Idéntico al de arriba) --
+            free(buffer_consolidado);
+            actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+            
+            t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO);
+            agregar_a_paquete(paquete_error, &(pcb_actual->pid), sizeof(uint32_t));
+            enviar_paquete(paquete_error, fd_kernel_scheduler);
+            eliminar_paquete(paquete_error);
+            
+            desalojo_por_error = true;
+            return NULL;
         }
 
         // 2. MATEMÁTICA: Vemos cuánto podemos meter en este stick
