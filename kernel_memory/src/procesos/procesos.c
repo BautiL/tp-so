@@ -5,8 +5,10 @@
 #include "procesos.h"
 #include "../logger/logger.h"
 #include "../estructuras/estructuras.h"
+#include "../segmentos/segmentos.h"
+#include "../swap/swap.h"
 
-static void liberar_contexto(t_contexto* contexto) {
+void liberar_contexto(t_contexto* contexto) {
     if (contexto == NULL) {
         return;
     }
@@ -18,9 +20,9 @@ static void liberar_contexto(t_contexto* contexto) {
     free(contexto);
 }
 
-static void liberar_tabla_segmentos(t_list* tabla_segmentos) {
+void liberar_tabla_segmentos(t_dictionary* tabla_segmentos) {
     if (tabla_segmentos != NULL) {
-        list_destroy(tabla_segmentos);
+        dictionary_clean(tabla_segmentos);
     }
 }
 
@@ -45,11 +47,11 @@ t_list* obtener_instrucciones(char* path) {
 }
 
 void registrar_proceso(t_proceso* proceso) {
-    char* pid = string_itoa(proceso->pid);
+    char* key = string_itoa(proceso->pid);
 
-    dictionary_put(memoria->procesos, pid, proceso);
+    dictionary_put(memoria->procesos, key, proceso);
 
-    free(pid);
+    free(key);
 }
 
 void eliminar_proceso(uint32_t pid) {
@@ -63,10 +65,36 @@ void eliminar_proceso(uint32_t pid) {
     }
 
     liberar_contexto(proceso->contexto);
-    liberar_tabla_segmentos(proceso->instrucciones);
+    free(proceso->instrucciones);
 
     free(proceso);
     free(key);
+}
+
+void agregar_segmento(t_segmento* nuevo_segmento){
+    t_proceso* proceso = buscar_proceso(nuevo_segmento->pid);
+
+    char* key = string_itoa(nuevo_segmento->sid);
+    dictionary_put(proceso->contexto->tabla_segmentos, key, nuevo_segmento);
+
+}
+
+void actualizar_base_segmento(uint32_t pid, uint32_t id_segmento, uint32_t nueva_base){
+    t_proceso* proceso = buscar_proceso(pid);
+
+    if(proceso == NULL)
+        return;
+
+    char* key = string_itoa(id_segmento);
+
+    t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
+
+    free(key);
+
+    if (segmento != NULL) {
+        segmento->base = nueva_base;
+    }
+    
 }
 
 t_proceso* buscar_proceso(uint32_t pid) {
@@ -79,7 +107,8 @@ t_proceso* buscar_proceso(uint32_t pid) {
     return proceso;
 }
 
-void crear_proceso(uint32_t pid, char* path) {
+void crear_proceso(uint32_t pid, int length, char* path){
+
     t_contexto* contexto = calloc(1, sizeof(t_contexto));
     contexto->pc = 0;
     contexto->ax = 0;
@@ -102,5 +131,47 @@ void crear_proceso(uint32_t pid, char* path) {
     proceso->suspendido = false;
     proceso->instrucciones = obtener_instrucciones(path);
 
+    free(path);
     registrar_proceso(proceso);
+}
+
+void finalizar_proceso(uint32_t pid){
+    t_proceso* proceso = buscar_proceso(pid);
+
+    t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
+    for (int i = 0; i < list_size(claves); i++) {
+        char *key = list_get(claves, i);
+
+        eliminar_segmento(pid, atoi(key));
+    }
+
+    free(proceso->contexto);
+    free(proceso->instrucciones);
+    dictionary_remove(memoria->procesos, string_itoa(pid));
+    free(proceso);
+}
+
+
+void suspender_proceso(uint32_t pid){
+    t_proceso* proceso = buscar_proceso(pid);
+
+    if(proceso == NULL)
+        return;
+
+    t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
+
+    for (int i = 0; list_size(claves) != NULL; i++){
+        char *key = list_get(claves, i);
+        t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
+
+        mover_segmento_a_swap(segmento);
+    }
+
+    proceso->suspendido = true;   
+}
+
+void des_suspender_proceso(uint32_t pid){
+
+
+    //send(scheduler DESUPENCION_OK || DESUPENCION_NO)
 }

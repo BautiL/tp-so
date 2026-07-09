@@ -2,14 +2,15 @@
 #define SEGMENTOS
 
 #include<commons/collections/list.h>
+#include "../estructuras/estructuras.h"
 
-//void inicializar_estructuras_memoria()
-//void obtener_instrucciones(char* path);
-void crear_segmento(uint32_t pid, uint32_t sid, int tamaño);
-//void registrar_segmento(uint32_t pid, uint32_t sid, int tamaño);
-//void buscar_segmento(uint32_t pid, uint32_t sid, int tamaño);
-//void eliminar_segmento(uint32_t pid, uint32_t sid, int tamaño);
-
-extern t_list* segmentos;
+t_bloque_memoria* buscar_hueco_best_fit(uint32_t tamanio_necesario);
+t_bloque_memoria* buscar_hueco_worst_fit(uint32_t tamanio_necesario);
+t_bloque_memoria* buscar_hueco(int tamanio);
+void actualizar_bloques_memoria(t_segmento* nuevo_segmento);
+void crear_segmento(uint32_t pid, uint32_t sid, int tamanio);
+void eliminar_segmento(uint32_t pid, uint32_t sid);
+void actualizar_base_segmento(uint32_t pid, uint32_t sid, uint32_t proxima_base);
+t_segmento* buscar_segmento(uint32_t pid, uint32_t sid);
 
 #endif

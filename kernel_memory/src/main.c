@@ -1,16 +1,24 @@
 #include <utils/hello.h>
 #include <utils/utils.h>
-#include "KernelMemory_conexion.h"
-#include "instruccionesCpu/instruccionesCpu.h"
+#include "kernel_memory_conexion.h"
+#include "cpu/cpu.h"
 #include "logger/logger.h"
 #include "estructuras/estructuras.h"
 
 int main(int argc, char* argv[]) {
+
+    t_config* archivo_config = config_create(argv[1]);
+
+    if (archivo_config == NULL) {
+        printf("No se pudo abrir el archivo de configuración\n");
+        return EXIT_FAILURE;
+    }
+
     saludar("kernel_memory");
 
     // 1. Inicialización
     iniciar_logger();
-    inicializar_estructuras_memoria();
+    inicializar_estructuras_memoria(archivo_config);
     t_config* config = config_create("src/kernel_memory.config");
 
     if (config == NULL) {
