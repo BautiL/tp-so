@@ -11,8 +11,8 @@
 #include <sys/select.h>
 #include <pthread.h>
 #include <commons/config.h>
-
 typedef enum {
+    //HANDSHAKES
     HANDSHAKE_CPU = 1,
     HANDSHAKE_KERNEL_SCHEDULER = 2,
     HANDSHAKE_KERNEL_MEMORY = 3,
@@ -21,44 +21,86 @@ typedef enum {
     HANDSHAKE_SWAP = 6,
     HANDSHAKE_OK = 7,
 
+   // Memory
     LECTURA_MEMORIA = 8,
     LECTURA_OK = 9,
     ESCRITURA_MEMORIA = 10,
-    ESCRITURA_OK=11,
+    ESCRITURA_OK = 11,
 
     //IO
     EJECUTAR_IO = 12,
     IO_FINALIZO = 13,
     
     //Kernel_Scheduler
-    PROCESS_EXIT = 14,
-    MEMORIA_CORRUPTA= 15,
-    EJECUTAR_PROCESO=16,
-    SOLICITUD=17,
+    MEMORIA_CORRUPTA = 14,
+    EJECUTAR_PROCESO = 15,
+    SOLICITUD = 16,
     
     //interrupciones
-    INTERRUPCION_FIN_DE_QUANTUM = 18,
-    INTERRUPCION_DESALOJO_POR_PRIORIDAD=19,
-    INTERRUPCION_DESALOJO_POR_COMPACTACION=20,
+    INTERRUPCION_FIN_DE_QUANTUM = 17,
+    INTERRUPCION_DESALOJO_POR_PRIORIDAD = 18,
+    INTERRUPCION_DESALOJO_POR_COMPACTACION = 19,
+    DESALOJO_POR_SEG_FAULT = 20,
+    
     
     //Syscall
     SYSCALL = 21, // El paquete de la syscal debe ser [codOp][Syscall][Datos_necesarios]
     
     //Respuesta Interrupcion
-    PROCESO_DESALOJADO=22, 
+    PROCESO_DESALOJADO = 22, 
 
     //para/de kernelMemory
-    SOLICITUD_INSTRUCCION=23,
-    ACTUALIZAR_CONTEXTO=24,
-    CONTEXTO_ACTUALIZADO_OK=25,
-    CONTEXTO_EJECUCION=26,
-    CONSULTA_STICK_POR_DIRECCION=27,
-    RESPUESTA_STICK_INFO=28,
+    SOLICITUD_INSTRUCCION = 23,
+    ACTUALIZAR_CONTEXTO = 24,
+    CONTEXTO_ACTUALIZADO_OK = 25,
+    CONTEXTO_EJECUCION = 26,
+    CREAR_PROCESO = 27,
+    PROCESO_CREADO_OK = 28,
+    FINALIZAR_PROCESO = 29,
+    CREAR_SEGMENTO = 30,
+    ELIMINAR_SEGMENTO = 31,
+    SUSPENDER_PROCESO = 32,
+    MEMORIA_DISPONIBLE = 33,
+    DES_SUPENDER_PROCESO = 34,
+    DESUSPENSION_OK = 35,
+    DESUSPENSION_NO = 36,
+    CONSULTA_STICK_POR_DIRECCION = 37,
+    RESPUESTA_STICK_INFO = 38,
+    COMPACTACION = 39,
+    LISTO_PARA_COMPACTAR= 40,
+    COMPACTACION_FINALIZADA = 41,
 
+    //SWAP
+    LECTURA_SWAP = 42,
+    LECTURA_SWAP_OK = 43,
+    ESCRITURA_SWAP = 44,
+    ESCRITURA_SWAP_OK = 45,
 
-    CREACION_PROCESO=29
+    DESALOJO_ERROR_FISICO = 46,
+    SOLICITUD_CONTEXTO = 47,
+    INFO_SWAP = 48,
 
+    TAMANIO_STICK=49
 } op_code;
+
+typedef enum{
+    DESALOJO_POR_FIN_DE_QUANTUM = 1,
+    DESALOJO_POR_PRIORIDAD = 2,
+    DESALOJO_POR_COMPACTACION = 3
+} t_motivo_desalojo;
+typedef enum{
+    MUTEX_CREATE = 1,
+    MUTEX_LOCK = 2,
+    MUTEX_UNLOCK = 3,
+    MEM_ALLOC = 4,
+    MEM_FREE = 5,
+    SLEEP = 6,
+    STDOUT = 7,
+    STDIN = 8,
+    INIT_PROC = 9,
+    EXIT = 10
+} t_syscalls;
+
 typedef struct {
     uint32_t size; // Tamaño del contenido
     uint32_t offset; // Posición de lectura/escritura
@@ -69,6 +111,21 @@ typedef struct {
     op_code codigo_operacion;
     t_buffer* buffer;
 } t_paquete;
+
+typedef enum {
+    IO_STDIN = 1,
+    IO_STDOUT = 2,
+    IO_SLEEP = 3,
+    IO_NINGUNA=4
+} tipo_io;
+
+typedef struct {
+    int id;              // Para los logs (Stick 0, Stick 1...)
+    int socket_fd;       // El FD específico para mandarle mensajes a ESTE stick
+    uint32_t base;       // Dirección física donde arranca (Ej: 0)
+    uint32_t limite;     // Dirección física donde termina (Ej: 64)
+    uint32_t tamanio;    // Capacidad total del stick
+} t_info_stick;
 
 /**
  * @name iniciar_servidor
@@ -119,6 +176,8 @@ void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio);
 // Especial para strings (porque manejan memoria dinámica)
 char* extraer_string_de_buffer(t_buffer* buffer);
 
+void eliminar_buffer(t_buffer* buffer);
+void destruir_buffer(t_buffer* buffer);
 
 /**
  * @name cliente_Handshake
@@ -128,5 +187,11 @@ char* extraer_string_de_buffer(t_buffer* buffer);
  * @param logger Puntero al logger para registrar eventos.
  */
 int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger);
+
+char* recibir_string(int socket);
+
+uint32_t extraer_uint32_del_buffer(t_buffer* buffer);
+
+op_code recibir_operacion(int socket_cliente);
 
 #endif /* UTILS_SOCKETS_H_ */

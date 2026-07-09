@@ -1,51 +1,59 @@
 #include <utils/utils.h>
 #include <commons/log.h>
+#include <commons/string.h>
+#include <string.h>
 #include "procesos.h"
 #include "../logger/logger.h"
 #include "../estructuras/estructuras.h"
+#include "../segmentos/segmentos.h"
 
-char* obtener_instrucciones(char* path) {
+void liberar_contexto(t_contexto* contexto) {
+    if (contexto == NULL) {
+        return;
+    }
 
-    char path[100];
+    if (contexto->tabla_segmentos != NULL) {
+        dictionary_destroy(contexto->tabla_segmentos);
+    }
+
+    free(contexto);
+}
+
+void liberar_tabla_segmentos(t_dictionary* tabla_segmentos) {
+    if (tabla_segmentos != NULL) {
+        dictionary_clean(tabla_segmentos);
+    }
+}
+
+t_list* obtener_instrucciones(char* path) {
     t_list* instrucciones = list_create();
-
-    //printf(path, "instruccion%d.txt");
     FILE* archivo = fopen(path, "r");
 
-    if (archivo == NULL)
-        return strdup("ERROR");
+    if (archivo == NULL) {
+        list_add(instrucciones, strdup("ERROR"));
+        return instrucciones;
+    }
 
     char linea[256];
-    int linea_actual = 0;
 
     while (fgets(linea, sizeof(linea), archivo)) {
         linea[strcspn(linea, "\n")] = '\0';
-
-        strdup(linea);
-
-        list_add(instrucciones, linea);
-
-        linea_actual++;
+        list_add(instrucciones, strdup(linea));
     }
 
     fclose(archivo);
-
     return instrucciones;
 }
 
-void registrar_proceso(t_proceso* proceso){
-    char* pid = string_itoa(proceso->pid);
+void registrar_proceso(t_proceso* proceso) {
+    char* key = string_itoa(proceso->pid);
 
-    dictionary_put(
-        memoria->procesos,
-        pid,
-        proceso
-    );
+    dictionary_put(memoria->procesos, key, proceso);
 
-    free(pid);
+    free(key);
 }
 
-void eliminar_proceso(uint32_t pid){
+void eliminar_proceso(uint32_t pid) {
     char* key = string_itoa(pid);
 
     t_proceso* proceso = dictionary_remove(memoria->procesos, key);
@@ -55,9 +63,8 @@ void eliminar_proceso(uint32_t pid){
         return;
     }
 
-    //faltan estas funciones
     liberar_contexto(proceso->contexto);
-    liberar_tabla_segmentos(proceso->tabla_segmentos);
+    free(proceso->instrucciones);
 
     free(proceso);
     free(key);
@@ -66,24 +73,27 @@ void eliminar_proceso(uint32_t pid){
 void agregar_segmento(t_segmento* nuevo_segmento){
     t_proceso* proceso = buscar_proceso(nuevo_segmento->pid);
 
-    list_add(proceso->contexto->segmentos, nuevo_segmento);
+    char* key = string_itoa(nuevo_segmento->sid);
+    dictionary_put(proceso->contexto->tabla_segmentos, key, nuevo_segmento);
 
 }
 
-static void actualizar_base_segmento(uint32_t pid, uint32_t id_segmento, uint32_t nueva_base){
+void actualizar_base_segmento(uint32_t pid, uint32_t id_segmento, uint32_t nueva_base){
     t_proceso* proceso = buscar_proceso(pid);
 
     if(proceso == NULL)
         return;
 
-    for(int i = 0; i < list_size(proceso->contexto->segmentos); i++){
-        t_segmento* segmento = list_get(proceso->contexto->segmentos, i);
+    char* key = string_itoa(id_segmento);
 
-        if(segmento->id_segmento == id_segmento){
-            segmento->base = nueva_base;
-            return;
-        }
+    t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
+
+    free(key);
+
+    if (segmento != NULL) {
+        segmento->base = nueva_base;
     }
+    
 }
 
 t_proceso* buscar_proceso(uint32_t pid) {
@@ -96,16 +106,9 @@ t_proceso* buscar_proceso(uint32_t pid) {
     return proceso;
 }
 
-void crear_proceso(int socket_scheduler){
-    //recibo el pid y el path del scheduler
-    t_buffer* buffer = recibir_buffer(socket_scheduler);
+void crear_proceso(uint32_t pid, int length, char* path){
 
-    uint32_t pid = extraer_uint32_del_buffer(buffer);
-    uint32_t tamanio_path = extraer_uint32_del_buffer(buffer);
-    char* path = extraer_uint32_del_buffer(buffer);
-
-    //creo el contexto del proceso inicializando todos los registros y la tabla de segmentos
-    t_contexto* contexto = malloc(sizeof(t_contexto));
+    t_contexto* contexto = calloc(1, sizeof(t_contexto));
     contexto->pc = 0;
     contexto->ax = 0;
     contexto->bx = 0;
@@ -117,18 +120,32 @@ void crear_proceso(int socket_scheduler){
     contexto->edx = 0;
     contexto->si = 0;
     contexto->di = 0;
+    contexto->tabla_segmentos = dictionary_create();
 
-    contexto->tabla_segmentos = dictionary_create(); //o list_create()
-    
-    //creo la estructura del proceso y asocio datos
-    t_proceso* proceso = malloc(sizeof(t_proceso));
+    t_proceso* proceso = calloc(1, sizeof(t_proceso));
     proceso->pid = pid;
     proceso->path_codigo = path;
     proceso->instrucciones = list_create();
     proceso->contexto = contexto;
     proceso->suspendido = false;
-    proceso->instrucciones = obtener_instrucciones(pid, path);
+    proceso->instrucciones = obtener_instrucciones(path);
 
-    //guardo el proceso en el dictionary de procesos con clave valor
+    free(path);
     registrar_proceso(proceso);
+}
+
+void finalizar_proceso(uint32_t pid){
+    t_proceso* proceso = buscar_proceso(pid);
+
+    t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
+    for (int i = 0; i < list_size(claves); i++) {
+        char *key = list_get(claves, i);
+
+        eliminar_segmento(pid, atoi(key));
+    }
+
+    free(proceso->contexto);
+    free(proceso->instrucciones);
+    dictionary_remove(memoria->procesos, string_itoa(pid));
+    free(proceso);
 }

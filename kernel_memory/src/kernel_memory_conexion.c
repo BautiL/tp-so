@@ -1,10 +1,10 @@
 #include <utils/utils.h>
-//#include <commons/log.h>
-//#include <commons/config.h>
 #include "kernel_memory_conexion.h"
-#include "instruccionesCpu/instruccionesCpu.h"
+#include "cpu/cpu.h"
 #include "scheduler/scheduler.h"
+#include "memory_stick/memory_stick.h"
 #include "logger/logger.h"
+#include "estructuras/estructuras.h"
 
 void devolver_handshake(int socket_cliente) {
     op_code respuesta = HANDSHAKE_OK;
@@ -47,6 +47,7 @@ void atender_cliente_nuevo(void* arg) {
             
         case HANDSHAKE_KERNEL_SCHEDULER:
             log_info(logger, "Handshake recibido: Scheduler.");
+            memoria->fd_scheduler = socket_cliente;
             devolver_handshake(socket_cliente);
             atender_scheduler(socket_cliente);
             break;

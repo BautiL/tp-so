@@ -1,17 +1,40 @@
 #ifndef ESTRUCTURAS
 #define ESTRUCTURAS
 
-#include<commons/collections/dictionary.h>
-#include<commons/collections/list.h>
+#include <commons/collections/dictionary.h>
+#include <commons/collections/list.h>
+#include <semaphore.h>
 
 typedef struct {
     t_dictionary* procesos;
     t_list* bloques_memoria;
     t_list* memory_sticks;
-    
     int tamanio_total;
+
+    t_dictionary* lecturas_pendientes;
+    int fd_scheduler;
 } t_kernel_memory;
 
+
+typedef struct {
+    char* log_level;
+    int segment_max_size;
+    char* allocation_strategy;
+    int instruction_delay;
+    int compaction_delay;
+    char* scripts_basepath;
+} t_kernel_memory_config;
+
+typedef struct {
+    uint32_t pid;
+    void* buffer;
+    uint32_t bytes_totales;
+    uint32_t bytes_recibidos;
+    sem_t sem_fin;
+    pthread_mutex_t mutex;
+} t_lectura_pendiente;
+
+/*
 typedef struct {
     uint32_t pid;
     char* path;
@@ -36,6 +59,7 @@ typedef struct {
 
     t_list* segmentos;
 } t_contexto;
+*/
 
 typedef struct {
     uint32_t sid;
@@ -67,10 +91,12 @@ typedef struct {
 
 } t_hueco_libre;
 */
-
 extern t_kernel_memory* memoria;
+extern t_kernel_memory_config* memoria_config;
 
-void inicializar_estructuras_memoria();
+void inicializar_estructuras_memoria(t_config* archivo_config);
 void destruir_estructuras_memoria();
+void fusionar_bloques_libres(int indice);
+void marcar_bloque_libre(uint32_t sid);
 
 #endif

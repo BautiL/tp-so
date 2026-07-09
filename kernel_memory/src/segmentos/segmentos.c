@@ -5,11 +5,24 @@
 #include "../estructuras/estructuras.h"
 #include "../procesos/procesos.h"
 
+t_bloque_memoria* buscar_hueco(int tamanio){
+    
+    char* algoritmo = memoria_config->allocation_strategy;
+
+    if (strcmp(algoritmo, "BEST") == 0)
+        return buscar_hueco_best_fit(tamanio);
+
+    if (strcmp(algoritmo, "WORST") == 0)
+        return buscar_hueco_worst_fit(tamanio);
+
+    return NULL;
+}
+
 t_bloque_memoria* buscar_hueco_best_fit(uint32_t tamanio_necesario){
     t_bloque_memoria* mejor_hueco = NULL;
 
-    for(int i = 0; i < list_size(memoria->huecos_libres); i++){
-        t_bloque_memoria* bloque = list_get(memoria->huecos_libres, i);
+    for(int i = 0; i < list_size(memoria->bloques_memoria); i++){
+        t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
 
         if(!bloque->libre)
             continue;
@@ -28,8 +41,8 @@ t_bloque_memoria* buscar_hueco_best_fit(uint32_t tamanio_necesario){
 t_bloque_memoria* buscar_hueco_worst_fit(uint32_t tamanio_necesario){
     t_bloque_memoria* peor_hueco = NULL;
 
-    for(int i = 0; i < list_size(memoria->huecos_libres); i++){
-        t_bloque_memoria* bloque = list_get(memoria->huecos_libres, i);
+    for(int i = 0; i < list_size(memoria->bloques_memoria); i++){
+        t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
 
         if(!bloque->libre)
             continue;
@@ -45,29 +58,9 @@ t_bloque_memoria* buscar_hueco_worst_fit(uint32_t tamanio_necesario){
     return peor_hueco;
 }
 
-t_bloque_memoria* buscar_hueco(int tamanio){
-    //obtengo el algoritmo del archivo que pasan por parametros
-    //TODO
-    char* algoritmo = config_get_string_value(config, "ALGORITMO")
-    
-    switch(algoritmo){
-        case BEST:
-            buscar_hueco_best_fit(tamanio);
-            break;
-        
-        case WORST:
-            buscar_hueco_worst_fit(tamanio);
-            break;
-
-        default:
-            break;
-    }
-
-}
-
 void compactar_memoria(){
-    //TODO
-    //enviar mensaje a scheduler y recibir otro para hacer la compactacion
+    op_code respuesta;
+    recv(memoria->fd_scheduler, &respuesta, sizeof(op_code), MSG_WAITALL);
 
     uint32_t proxima_base = 0;
 
@@ -82,7 +75,7 @@ void compactar_memoria(){
 
         bloque->base = proxima_base;
 
-        actualizar_base_segmento(bloque->pid, bloque->id_segmento, proxima_base);
+        actualizar_base_segmento(bloque->pid, bloque->sid, proxima_base);
 
         proxima_base += bloque->tamanio;
 
@@ -90,14 +83,14 @@ void compactar_memoria(){
     }
 
     //Crea al final un hueco libre
-    if(proxima_base < memory->tamanio_memoria){
+    if(proxima_base < memoria->tamanio_total){
         t_bloque_memoria* hueco = malloc(sizeof(t_bloque_memoria));
 
         hueco->base = proxima_base;
         hueco->tamanio = memoria->tamanio_total - proxima_base;
         hueco->libre = true;
         hueco->pid = -1;
-        hueco->id_segmento = -1;
+        hueco->sid = -1;
 
         list_add(nueva_lista, hueco);
     }
@@ -106,6 +99,9 @@ void compactar_memoria(){
     list_destroy(memoria->bloques_memoria);
 
     memoria->bloques_memoria = nueva_lista;
+
+    op_code codigo = COMPACTACION_FINALIZADA;
+    send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
 }
 
 int obtener_indice(uint32_t nueva_base){
@@ -136,6 +132,7 @@ void actualizar_bloques_memoria(t_segmento* nuevo_segmento){
 };
 
 void crear_segmento(uint32_t pid, uint32_t sid, int tamanio){
+
     t_segmento* nuevo_segmento = malloc(sizeof(t_segmento));
     nuevo_segmento->pid = pid;
     nuevo_segmento->sid = sid;
@@ -143,18 +140,28 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio){
     
     t_bloque_memoria* hueco_libre = buscar_hueco(tamanio);
 
-    switch (hueco_libre){
-    case NULL:
-        //TODO
+    if (hueco_libre == NULL) {
+        op_code codigo = COMPACTACION;
+        send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
         compactar_memoria();
-        break;
-    
-    default:
+    } else {
         nuevo_segmento->base = hueco_libre->base;
         actualizar_bloques_memoria(nuevo_segmento);
         //actualizo lista de segmentos del proceso
         agregar_segmento(nuevo_segmento);
-        break;
     }
     
-};
+}
+
+void eliminar_segmento(uint32_t pid, uint32_t sid){
+    t_proceso* proceso = buscar_proceso(pid);
+    if (proceso == NULL)
+        return;   
+
+    char* key = string_itoa(sid);
+
+    marcar_bloque_libre(sid);
+    dictionary_remove(proceso->contexto->tabla_segmentos, key);
+    
+    free(key);
+}
