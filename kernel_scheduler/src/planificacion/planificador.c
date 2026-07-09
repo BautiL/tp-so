@@ -99,7 +99,7 @@ static void intentar_desuspender(){
     t_pcb* pcbAdesuspender = list_get(estado_suspend_ready->procesos, 0);
     pthread_mutex_unlock(&mutex_suspend_ready);
 
-    t_paquete* a_enviar = crear_paquete(DES_SUPENDER_PROCESO);
+    t_paquete* a_enviar = crear_paquete(DES_SUSPENDER_PROCESO);
     agregar_a_paquete(a_enviar, &(pcbAdesuspender->pid), sizeof(int));
     enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
     eliminar_paquete(a_enviar);

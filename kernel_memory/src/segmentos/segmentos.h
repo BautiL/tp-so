@@ -10,7 +10,7 @@ t_bloque_memoria* buscar_hueco(int tamanio);
 void actualizar_bloques_memoria(t_segmento* nuevo_segmento);
 void crear_segmento(uint32_t pid, uint32_t sid, int tamanio);
 void eliminar_segmento(uint32_t pid, uint32_t sid);
-//void registrar_segmento(uint32_t pid, uint32_t sid, int tamaño);
-//void buscar_segmento(uint32_t pid, uint32_t sid, int tamaño);
+void actualizar_base_segmento(uint32_t pid, uint32_t sid, uint32_t proxima_base);
+t_segmento* buscar_segmento(uint32_t pid, uint32_t sid);
 
 #endif

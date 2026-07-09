@@ -4,6 +4,7 @@
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
 #include <semaphore.h>
+#include <commons/bitarray.h>
 
 typedef struct {
     t_dictionary* procesos;
@@ -15,6 +16,12 @@ typedef struct {
     int fd_scheduler;
 } t_kernel_memory;
 
+typedef struct {
+    uint32_t tamanio_total_swap;
+    uint32_t tamanio_bloque_swap;
+    uint32_t cantidad_bloques;
+    t_bitarray* bitmap_swap;
+} t_swap;
 
 typedef struct {
     char* log_level;
@@ -67,6 +74,9 @@ typedef struct {
     uint32_t base;
     uint32_t tamanio;
 
+    bool suspendido;
+    uint32_t cantidad_bloques_swap;
+    uint32_t* bloques_swap;
 } t_segmento;
 
 typedef struct {
@@ -77,22 +87,17 @@ typedef struct {
     uint32_t sid;
 } t_bloque_memoria;
 
+/*
 typedef struct {
     uint32_t base;
     uint32_t limite;
     uint32_t tamanio;
 } t_memory_stick;
-
-
-/*
-typedef struct {
-    uint32_t base;
-    uint32_t tamanio;
-
-} t_hueco_libre;
 */
+
 extern t_kernel_memory* memoria;
 extern t_kernel_memory_config* memoria_config;
+extern t_swap* swap;
 
 void inicializar_estructuras_memoria(t_config* archivo_config);
 void destruir_estructuras_memoria();

@@ -1,5 +1,6 @@
 #include <utils/utils.h>
 #include <commons/log.h>
+#include <commons/string.h>
 #include "segmentos.h"
 #include "../logger/logger.h"
 #include "../estructuras/estructuras.h"
@@ -75,6 +76,7 @@ void compactar_memoria(){
 
         bloque->base = proxima_base;
 
+        //TODO
         actualizar_base_segmento(bloque->pid, bloque->sid, proxima_base);
 
         proxima_base += bloque->tamanio;

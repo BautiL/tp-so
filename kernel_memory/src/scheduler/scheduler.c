@@ -132,7 +132,7 @@ void atender_scheduler(int socket_scheduler) {
         switch (codigo) {
 
         case CREAR_PROCESO: {
-            t_buffer *buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -147,14 +147,14 @@ void atender_scheduler(int socket_scheduler) {
 
             crear_proceso(pid, length, path);
 
-            t_paquete *paquete = crear_paquete(PROCESO_CREADO_OK);
+            t_paquete* paquete = crear_paquete(PROCESO_CREADO_OK);
             agregar_a_paquete(paquete, &pid, sizeof(int));
             enviar_paquete(paquete, memoria->fd_scheduler);
             eliminar_paquete(paquete);
             break;
         }
         case FINALIZAR_PROCESO: {
-            t_buffer *buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -164,7 +164,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case CREAR_SEGMENTO: {
-            t_buffer *buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -180,7 +180,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case ELIMINAR_SEGMENTO: {
-            t_buffer *buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -192,8 +192,18 @@ void atender_scheduler(int socket_scheduler) {
             eliminar_segmento(pid, sid);
             break;
         }
+        case SUSPENDER_PROCESO: {
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            uint32_t pid = extraer_uint32_del_buffer(buffer);
+            suspender_proceso(pid);
+        }
+        case DES_SUSPENDER_PROCESO: {
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            uint32_t pid = extraer_uint32_del_buffer(buffer);
+            des_suspender_proceso(pid);
+        }
         case LECTURA_MEMORIA: {
-            t_buffer *buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
 
             uint32_t pid = extraer_uint32_del_buffer(buffer);
             uint32_t direccion_fisica = extraer_uint32_del_buffer(buffer);
@@ -205,7 +215,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case ESCRITURA_MEMORIA: {
-            t_buffer *buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
 
             uint32_t direccion_fisica = extraer_uint32_del_buffer(buffer);
             uint32_t cantidad_bytes = extraer_uint32_del_buffer(buffer);

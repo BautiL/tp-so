@@ -5,6 +5,7 @@
 
 t_kernel_memory* memoria;
 t_kernel_memory_config* memoria_config;
+t_swap* swap;
 
 void inicializar_estructuras_memoria(t_config* archivo_config){
     memoria = malloc(sizeof(t_kernel_memory));
@@ -13,8 +14,13 @@ void inicializar_estructuras_memoria(t_config* archivo_config){
     memoria->bloques_memoria = list_create();
     memoria->memory_sticks = list_create();
     memoria->tamanio_total = 0;
-    //memoria->huecos_libres = list_create();
-    //REVISAR
+    memoria->fd_scheduler = -1;
+    memoria->lecturas_pendientes = dictionary_create();
+
+    swap->tamanio_bloque_swap = 0;
+    swap->tamanio_total_swap = 0;
+    swap->cantidad_bloques = 0;
+
     t_bloque_memoria* bloque_inicial = malloc(sizeof(t_bloque_memoria));
     bloque_inicial->base = 0;
     bloque_inicial->tamanio = memoria->tamanio_total;

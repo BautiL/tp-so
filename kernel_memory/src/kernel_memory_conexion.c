@@ -5,6 +5,7 @@
 #include "memory_stick/memory_stick.h"
 #include "logger/logger.h"
 #include "estructuras/estructuras.h"
+#include "swap/swap.h"
 
 void devolver_handshake(int socket_cliente) {
     op_code respuesta = HANDSHAKE_OK;
@@ -43,6 +44,7 @@ void atender_cliente_nuevo(void* arg) {
         case HANDSHAKE_SWAP:
             log_info(logger, "Handshake recibido: SWAP.");
             devolver_handshake(socket_cliente);
+            atender_swap(socket_cliente);
             break;
             
         case HANDSHAKE_KERNEL_SCHEDULER:

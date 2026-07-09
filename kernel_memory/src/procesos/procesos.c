@@ -6,6 +6,7 @@
 #include "../logger/logger.h"
 #include "../estructuras/estructuras.h"
 #include "../segmentos/segmentos.h"
+#include "../swap/swap.h"
 
 void liberar_contexto(t_contexto* contexto) {
     if (contexto == NULL) {
@@ -148,4 +149,29 @@ void finalizar_proceso(uint32_t pid){
     free(proceso->instrucciones);
     dictionary_remove(memoria->procesos, string_itoa(pid));
     free(proceso);
+}
+
+
+void suspender_proceso(uint32_t pid){
+    t_proceso* proceso = buscar_proceso(pid);
+
+    if(proceso == NULL)
+        return;
+
+    t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
+
+    for (int i = 0; list_size(claves) != NULL; i++){
+        char *key = list_get(claves, i);
+        t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
+
+        mover_segmento_a_swap(segmento);
+    }
+
+    proceso->suspendido = true;   
+}
+
+void des_suspender_proceso(uint32_t pid){
+
+
+    //send(scheduler DESUPENCION_OK || DESUPENCION_NO)
 }
