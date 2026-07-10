@@ -5,6 +5,7 @@
 #include "../logger/logger.h"
 #include "../estructuras/estructuras.h"
 #include "../procesos/procesos.h"
+#include "memory_stick/memory_stick.h"
 
 t_bloque_memoria* buscar_hueco(int tamanio){
     
@@ -59,24 +60,46 @@ t_bloque_memoria* buscar_hueco_worst_fit(uint32_t tamanio_necesario){
     return peor_hueco;
 }
 
-void compactar_memoria(){
+void compactar_memoria() {
     op_code respuesta;
+    // Esperamos que el Scheduler nos confirme que ya desalojó todas las CPUs
     recv(memoria->fd_scheduler, &respuesta, sizeof(op_code), MSG_WAITALL);
 
     uint32_t proxima_base = 0;
-
     t_list* nueva_lista = list_create();
 
-    //Reubica todos los bloques ocupados
+    // Reubicamos todos los bloques ocupados
     for(int i = 0; i < list_size(memoria->bloques_memoria); i++){
         t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
 
         if(bloque->libre)
             continue;
 
+        // --- MAGIA FÍSICA: Movimiento de bytes reales ---
+        // Solo hacemos el movimiento si la base realmente va a cambiar
+        // (el primer bloque de la memoria, por ejemplo, capaz no se mueve)
+        if (bloque->base != proxima_base) {
+            
+            // 1. Leemos los datos desde su Memory Stick actual
+            void* datos_segmento = pedir_datos_a_memory_stick(bloque->pid, bloque->base, bloque->tamanio);
+            
+            if (datos_segmento != NULL) {
+                // 2. Los escribimos en su nuevo destino (proxima_base)
+                escribir_datos_en_memory_stick(proxima_base, datos_segmento, bloque->tamanio);
+                
+                // 3. Liberamos el buffer temporal
+                free(datos_segmento);
+            } else {
+                log_error(logger, "Fallo al leer el segmento %d del PID %d durante compactación.", 
+                          bloque->sid, bloque->pid);
+            }
+        }
+        // ------------------------------------------------
+
+        // Actualizamos la metadata administrativa (nuestra lista)
         bloque->base = proxima_base;
 
-        //TODO
+        // Actualizamos la tabla de segmentos adentro del contexto del Proceso
         actualizar_base_segmento(bloque->pid, bloque->sid, proxima_base);
 
         proxima_base += bloque->tamanio;
@@ -84,7 +107,7 @@ void compactar_memoria(){
         list_add(nueva_lista, bloque);
     }
 
-    //Crea al final un hueco libre
+    // Crea al final un único hueco libre gigante con todo el espacio que sobró
     if(proxima_base < memoria->tamanio_total){
         t_bloque_memoria* hueco = malloc(sizeof(t_bloque_memoria));
 
@@ -102,18 +125,21 @@ void compactar_memoria(){
 
     memoria->bloques_memoria = nueva_lista;
 
+    log_info(logger, "Compactación finalizada. Nueva base libre arranca en: %d", proxima_base);
+
+    // Le avisamos al Scheduler que ya puede volver a planificar
     op_code codigo = COMPACTACION_FINALIZADA;
     send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
 }
 
 int obtener_indice(uint32_t nueva_base){
     for(int i = 0; i < list_size(memoria->bloques_memoria); i++){
-        t_segmento* bloque = list_get(memoria->bloques_memoria, i);
+        // ¡Cambiamos t_segmento* por t_bloque_memoria*!
+        t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
 
         if(nueva_base < bloque->base)
             return i;
     }
-
     return list_size(memoria->bloques_memoria);
 }
 
@@ -125,16 +151,23 @@ void actualizar_bloques_memoria(t_segmento* nuevo_segmento){
     nuevo_bloque->pid = nuevo_segmento->pid;
     nuevo_bloque->sid = nuevo_segmento->sid;
 
-    //actualizo lista de bloques en memoria y huecos libres
     int index = obtener_indice(nuevo_segmento->base);
-
     list_add_in_index(memoria->bloques_memoria, index, nuevo_bloque);
+    
     t_bloque_memoria* hueco_libre = list_get(memoria->bloques_memoria, index+1);
-    hueco_libre->base = hueco_libre->base + nuevo_segmento->tamanio;
+    
+    // 1. Achicamos el tamaño y movemos la base
+    hueco_libre->base += nuevo_segmento->tamanio;
+    hueco_libre->tamanio -= nuevo_segmento->tamanio;
+
+    // 2. Si el hueco se consumió por completo, lo eliminamos de la lista
+    if (hueco_libre->tamanio == 0) {
+        list_remove(memoria->bloques_memoria, index + 1);
+        free(hueco_libre);
+    }
 };
 
-void crear_segmento(uint32_t pid, uint32_t sid, int tamanio){
-
+void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
     t_segmento* nuevo_segmento = malloc(sizeof(t_segmento));
     nuevo_segmento->pid = pid;
     nuevo_segmento->sid = sid;
@@ -143,16 +176,40 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio){
     t_bloque_memoria* hueco_libre = buscar_hueco(tamanio);
 
     if (hueco_libre == NULL) {
+        log_info(logger, "No hay hueco continuo. Solicitando compactación a Scheduler...");
+        
         op_code codigo = COMPACTACION;
         send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
-        compactar_memoria();
-    } else {
-        nuevo_segmento->base = hueco_libre->base;
-        actualizar_bloques_memoria(nuevo_segmento);
-        //actualizo lista de segmentos del proceso
-        agregar_segmento(nuevo_segmento);
-    }
+        
+        compactar_memoria(); // Esto pausa y hace el ida y vuelta con el Scheduler
+        
+        // ¡AHORA SÍ! La compactación terminó. Volvemos a buscar:
+        hueco_libre = buscar_hueco(tamanio);
+        
+        // 1. EL CHEQUEO OOM: ¿Qué pasa si ni compactando hay lugar?
+        if (hueco_libre == NULL) {
+            log_error(logger, "Out of Memory (OOM) real para el PID %d. No se pudo crear el segmento.", pid);
+            
+            // Liberamos la estructura para no tener fugas de memoria (Memory Leaks)
+            free(nuevo_segmento); 
+            
+            // Le avisamos al Scheduler que aborte la misión
+            op_code respuesta_error = CREACION_NO; // Usá el OpCode que tengas en tu enum
+            send(memoria->fd_scheduler, &respuesta_error, sizeof(op_code), 0);
+            
+            return; // Cortamos la ejecución de la función acá
+        }
+    } 
     
+    // 2. ASIGNACIÓN
+    nuevo_segmento->base = hueco_libre->base;
+    actualizar_bloques_memoria(nuevo_segmento);
+    agregar_segmento(nuevo_segmento);
+    
+    // 3. ¡EL MENSAJE PERDIDO! Le confirmamos el éxito al Scheduler
+    log_info(logger, "Segmento ID %d creado en base %d para PID %d", sid, nuevo_segmento->base, pid);
+    op_code respuesta_ok = CREACION_OK; // Usá el OpCode que tengas en tu enum
+    send(memoria->fd_scheduler, &respuesta_ok, sizeof(op_code), 0);
 }
 
 void eliminar_segmento(uint32_t pid, uint32_t sid){

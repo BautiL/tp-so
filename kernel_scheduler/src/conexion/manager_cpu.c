@@ -1,4 +1,5 @@
 #include "manager_cpu.h"
+#include "globals.h"
 
 t_list* lista_cpus = NULL;
 pthread_mutex_t mutex_cpus = PTHREAD_MUTEX_INITIALIZER;
@@ -91,6 +92,52 @@ void liberar_cpu(int socket_cpu) {
 bool cpu_esta_libre(void* ptr){
     t_cpu* cpu = ptr;
     return cpu->libre;
+}
+
+bool todas_cpus_libres() {
+    bool todas_libres = true;
+    
+    pthread_mutex_lock(&mutex_cpus);
+    for(int i = 0; i < list_size(lista_cpus); i++) {
+        t_cpu* cpu = list_get(lista_cpus, i);
+        // Si hay al menos una ocupada, fallamos la verificación
+        if(cpu != NULL && !cpu->libre) { 
+            todas_libres = false;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cpus);
+    
+    return todas_libres;
+}
+
+void frenar_y_desalojar_cpus() {
+    log_info(logger, "Iniciando freno de CPUs para compactación...");
+
+    // 1. Levantamos la barrera: ¡El Dispatcher no puede enviar nuevos procesos!
+    compactacion_activada = true;
+
+    // 2. Le disparamos una interrupción a cada CPU que esté trabajando
+    pthread_mutex_lock(&mutex_cpus);
+    for(int i = 0; i < list_size(lista_cpus); i++) {
+        t_cpu* cpu = list_get(lista_cpus, i);
+        
+        if(cpu != NULL && !cpu->libre) {
+            // OJO: Usá el op_code que tengas definido en utils.h para desalojos
+            enviar_interrupcion(cpu, cpu->pid_ejecutando, DESALOJO_POR_COMPACTACION); 
+            log_info(logger, "Interrupción enviada a CPU %d (PID %d)", cpu->socket, cpu->pid_ejecutando);
+        }
+    }
+    pthread_mutex_unlock(&mutex_cpus);
+
+    // 3. Nos quedamos esperando a que los hilos que atienden a las CPUs hagan su trabajo
+    // (Reciban los contextos devueltos y llamen a liberar_cpu())
+    while(!todas_cpus_libres()) {
+        // Dormimos el hilo 50 milisegundos para no saturar el uso de la CPU real
+        usleep(50000); 
+    }
+
+    log_info(logger, "Todas las CPUs fueron desalojadas exitosamente. Vía libre para compactar.");
 }
 
 t_cpu* obtener_cpu_libre(){

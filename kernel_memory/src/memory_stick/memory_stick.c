@@ -84,6 +84,60 @@ t_info_stick* obtener_ms_por_direccion(int direccion_actual){
     return NULL;
 }
 
+void* pedir_datos_a_memory_stick(uint32_t pid, int direccion_fisica, uint32_t tamanio) {
+    // 1. Buscamos a qué stick pedirle los datos
+    t_info_stick* ms = obtener_ms_por_direccion(direccion_fisica);
+    if(ms == NULL) {
+        log_error(logger, "No hay Memory Stick que contenga la dirección física %d", direccion_fisica);
+        return NULL;
+    }
+
+    // 2. Preparamos tu estructura de lectura asíncrona
+    t_lectura_pendiente* lectura = malloc(sizeof(t_lectura_pendiente));
+    lectura->buffer = malloc(tamanio);
+    lectura->bytes_recibidos = 0;
+    lectura->bytes_totales = tamanio;
+    pthread_mutex_init(&lectura->mutex, NULL);
+    sem_init(&lectura->sem_fin, 0, 0);
+
+    // Registramos la lectura en tu diccionario global usando el PID
+    dictionary_put(memoria->lecturas_pendientes, string_itoa(pid), lectura);
+
+    // 3. Enviamos el pedido al Memory Stick
+    t_paquete* paquete = crear_paquete(LECTURA_MEMORIA); // O el opcode que uses
+    agregar_a_paquete(paquete, &direccion_fisica, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+    enviar_paquete(paquete, ms->socket_fd); // Acá usamos el socket que encontramos
+    eliminar_paquete(paquete);
+
+    // 4. Frenamos ESTE hilo hasta que tu hilo atender_memory_stick haga el sem_post
+    sem_wait(&lectura->sem_fin);
+
+    // 5. Limpiamos y devolvemos los datos
+    void* datos_finales = malloc(tamanio);
+    memcpy(datos_finales, lectura->buffer, tamanio);
+    
+    // Acá liberás las estructuras temporales de la lectura...
+    
+    return datos_finales;
+}
+
+void escribir_datos_en_memory_stick(int direccion_fisica, void* datos, uint32_t tamanio) {
+    t_info_stick* ms = obtener_ms_por_direccion(direccion_fisica);
+    if(ms == NULL) {
+        log_error(logger, "No hay Memory Stick que contenga la dirección física %d", direccion_fisica);
+        return NULL;
+    }
+
+    t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
+    agregar_a_paquete(paquete, &direccion_fisica, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+    agregar_a_paquete(paquete, datos, tamanio);
+    
+    enviar_paquete(paquete, ms->socket_fd);
+    eliminar_paquete(paquete);
+}
+
 void atender_memory_stick(int socket_memory_stick){
 
         while (1) {

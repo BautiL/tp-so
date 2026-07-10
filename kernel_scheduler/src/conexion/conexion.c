@@ -161,27 +161,6 @@ void* escuchar_kernel_memory(void* arg){
                 eliminar_buffer(buffer);
                 break;
             }
-            case DESUSPENSION_OK:{
-                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
-                int pid;
-                extraer_de_buffer(buffer, &pid, sizeof(int));
-                t_pcb* pcb = buscar_pcb_por_pid(pid, estado_suspend_ready);
-
-                mover_suspend_ready_a_ready(pcb);
-
-                sem_post(&sem_memoria_disponible);
-                
-                eliminar_buffer(buffer);
-                break;
-            }
-            case DESUSPENSION_NO:{
-                //No desuspende el proceso actual ni tampoco 
-                //activa el mediano plazo, hasta que no vuelva 
-                //a haber un evento de memoria disponible
-                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
-                eliminar_buffer(buffer);
-                break;
-            }
             case COMPACTACION:{
                 activar_compactacion();
                 log_info(logger, "##Inicio de compactación");
@@ -478,28 +457,70 @@ static void handle_syscall(int socket_cliente){
         eliminar_buffer(buffer);
         break;
     }
-    case MEM_ALLOC:{
+    case MEM_ALLOC: {
         int id_segmento, tamanio;
         extraer_de_buffer(buffer, &id_segmento, sizeof(int));
         extraer_de_buffer(buffer, &tamanio, sizeof(int));
+        eliminar_buffer(buffer); // Lo eliminamos acá arriba así queda limpio
 
+        // 1. Le pedimos a Memoria que cree el segmento
         t_paquete* a_enviar = crear_paquete(CREAR_SEGMENTO);
         agregar_a_paquete(a_enviar, &pid, sizeof(int));
         agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
         agregar_a_paquete(a_enviar, &tamanio, sizeof(int));
 
-        enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
-        
-        if(buscar_cpu_por_socket(socket_cliente) == NULL){
-            mover_exec_a_ready(pcb);
-        }
-        else {
-            enviar_proceso_a_cpu(socket_cliente, pcb);
-        }
-        
+        enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
         eliminar_paquete(a_enviar);
-        eliminar_buffer(buffer);
         
+        // =================================================================
+        // 2. EL FRENO: Esperamos síncronamente la respuesta de Kernel Memory
+        // =================================================================
+        op_code respuesta_memoria;
+        recv(fd_cliente_kernel_Memory, &respuesta_memoria, sizeof(op_code), MSG_WAITALL);
+
+        // 3. Manejamos el caso de que la memoria esté fragmentada
+        if (respuesta_memoria == COMPACTACION) {
+            log_info(logger, "Memoria requiere compactación para MEM_ALLOC. Frenando el sistema...");
+            
+            // A. Frenamos las CPUs (usamos la función que armaste en manager_cpu)
+            frenar_y_desalojar_cpus(); 
+
+            // B. Le avisamos a Memoria que las CPUs ya están libres
+            op_code ok_comp = LISTO_PARA_COMPACTAR;
+            send(fd_cliente_kernel_Memory, &ok_comp, sizeof(op_code), 0);
+
+            // C. Esperamos a que Memoria termine de mover todos los bytes
+            op_code fin_comp;
+            recv(fd_cliente_kernel_Memory, &fin_comp, sizeof(op_code), MSG_WAITALL);
+            log_info(logger, "Compactación finalizada.");
+
+            // ¡Importante! Volvemos a bajar la bandera para que el dispatcher siga trabajando
+            compactacion_activada = false; 
+
+            // D. Memoria reintenta asignar el segmento y nos manda el veredicto final
+            recv(fd_cliente_kernel_Memory, &respuesta_memoria, sizeof(op_code), MSG_WAITALL);
+        }
+
+        // 4. Resolvemos qué hacer con el PCB según la respuesta final
+        if (respuesta_memoria == CREACION_OK) { // (Usá el OpCode que tengas en tu enum)
+            
+            // RECIÉN ACÁ le devolvemos el proceso a la CPU
+            if(buscar_cpu_por_socket(socket_cliente) == NULL){
+                mover_exec_a_ready(pcb);
+            }
+            else {
+                enviar_proceso_a_cpu(socket_cliente, pcb);
+            }
+
+        } 
+        else if (respuesta_memoria == CREACION_NO) { // (Out of Memory)
+            
+            log_error(logger, "Out of Memory (OOM): No hay memoria para el PID %d", pcb->pid);
+            mover_exec_a_exit(pcb);
+            // Avisar a la CPU que devuelva el contexto y quede libre si corresponde
+            
+        }
+
         break;
     }
     case MEM_FREE:{

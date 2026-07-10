@@ -29,6 +29,8 @@ void enviar_interrupcion(t_cpu* cpu, int pid,op_code code);
 void eliminar_cpu(t_cpu* cpu);
 void liberar_cpu(int socket_cpu);
 bool cpu_esta_libre(void* ptr);
+bool todas_cpus_libres();
+void frenar_y_desalojar_cpus();
 t_cpu* obtener_cpu_libre();
 t_cpu* buscar_cpu_por_socket(int socket_cpu);
 

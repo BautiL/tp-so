@@ -1,6 +1,8 @@
 #include "mmu.h"
 #include <stdio.h>
 #include <commons/collections/list.h> // Vital para que C entienda qué es t_list
+#include <commons/log.h>
+#include "cpu.h"
 
 t_direccion_logica_separada separar_direccion(uint32_t dir, uint32_t tam) {
     t_direccion_logica_separada dir_split; 
@@ -14,20 +16,23 @@ t_direccion_logica_separada separar_direccion(uint32_t dir, uint32_t tam) {
 // NUEVA FUNCIÓN: Chequeo de seguridad antes de traducir
 bool verificar_segmentation_fault(t_direccion_logica_separada dir_logica, uint32_t bytes_a_leer, t_list* tabla_segmentos) {
     
-    // Obtenemos el segmento de la lista dinámica
+    // 1. EL ESCUDO: Verificamos que el segmento exista en la lista
+    // (Si la lista está vacía, list_size devuelve 0 y esto atrapa el error)
+    if (dir_logica.numero_segmento >= list_size(tabla_segmentos)) {
+        log_error(logger, "Segmentation Fault: El segmento %d no existe", dir_logica.numero_segmento);
+        return true; // (Asumiendo que 'true' significa que SI hubo Segmentation Fault)
+    }
+
+    // 2. Ahora sí es 100% seguro usar list_get
     t_segmento* segmento = list_get(tabla_segmentos, dir_logica.numero_segmento);
-    
-    // Chequeo 1: ¿El segmento existe? (Por si pide el segmento 5 y solo hay 2)
-    if (segmento == NULL) {
-        return true; // SEG_FAULT
+
+    // 3. Verificamos que no se pase del tamaño del segmento
+    if (dir_logica.desplazamiento + bytes_a_leer > segmento->tamanio) {
+        log_error(logger, "Segmentation Fault: Overflow en segmento %d", dir_logica.numero_segmento);
+        return true;
     }
-    
-    // Chequeo 2: Regla estricta del enunciado (desplazamiento + tamaño a leer)
-    if ((dir_logica.desplazamiento + bytes_a_leer) > segmento->tamanio) {
-        return true; // SEG_FAULT
-    }
-    
-    return false; // Todo OK, es seguro leer/escribir
+
+    return false; // Todo legal, no hay fault
 }
 
 // FUNCION ACTUALIZADA: Recibe t_list y usa list_get

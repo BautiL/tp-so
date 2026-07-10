@@ -3,6 +3,7 @@
 #include "conexion/conexion.h"
 #include "proceso/estados.h"
 #include "conexion/manager_cpu.h"
+#include "planificacion/kernel_mutex.h"
 
 int pid_counter = 0;
 int usar_quantum = 0;
@@ -97,16 +98,72 @@ static bool comparar_suspendidos_por_prioridad_y_por_tiempo(void* a, void* b){
     return pcbA->tiempo_suspendido < pcbB->tiempo_suspendido;
 }
 
-static void intentar_desuspender(){
+static void intentar_desuspender() {
     pthread_mutex_lock(&mutex_suspend_ready);
     list_sort(estado_suspend_ready->procesos, comparar_suspendidos_por_prioridad_y_por_tiempo);
     t_pcb* pcbAdesuspender = list_get(estado_suspend_ready->procesos, 0);
     pthread_mutex_unlock(&mutex_suspend_ready);
 
+    // 1. Mandamos la orden a Memoria
     t_paquete* a_enviar = crear_paquete(DES_SUSPENDER_PROCESO);
-    agregar_a_paquete(a_enviar, &(pcbAdesuspender->pid), sizeof(int));
+    agregar_a_paquete(a_enviar, &(pcbAdesuspender->pid), sizeof(uint32_t));
     enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
     eliminar_paquete(a_enviar);
+
+    // 2. Esperamos síncronamente la respuesta
+    op_code respuesta_memoria;
+    recv(fd_cliente_kernel_Memory, &respuesta_memoria, sizeof(op_code), MSG_WAITALL);
+
+    // 3. Manejo del caso especial: COMPACTACIÓN
+    if (respuesta_memoria == COMPACTACION) {
+        log_info(logger, "Memoria requiere compactación. Frenando el sistema...");
+        
+        // A. El enunciado exige que las CPUs no ejecuten mientras se compacta
+        // Acá deberías llamar a la función que mande interrupciones a tus CPUs 
+        // y espere a que te devuelvan los contextos.
+        frenar_y_desalojar_cpus(); 
+
+        // B. Le avisamos a Memoria que las CPUs ya están libres y puede mover los datos
+        op_code ok_comp = LISTO_PARA_COMPACTAR;
+        send(fd_cliente_kernel_Memory, &ok_comp, sizeof(op_code), 0);
+
+        // C. Esperamos a que Memoria termine de mover todos los bytes reales
+        op_code fin_comp;
+        recv(fd_cliente_kernel_Memory, &fin_comp, sizeof(op_code), MSG_WAITALL);
+        log_info(logger, "Compactación finalizada. Retomando des-suspensión...");
+
+        // D. Memoria reintenta asignar el hueco internamente, esperamos su veredicto final
+        recv(fd_cliente_kernel_Memory, &respuesta_memoria, sizeof(op_code), MSG_WAITALL);
+    }
+
+    // 4. Resolvemos el destino del PCB
+    if (respuesta_memoria == DESUSPENSION_OK) {
+        
+        log_info(logger, "PID: %d des-suspendido con éxito. Pasa a READY.", pcbAdesuspender->pid);
+        
+        // Usamos tu función directamente. Ella se encarga de sacarlo de 
+        // SUSPEND_READY, meterlo a READY, verificar prioridades y postear el semáforo.
+        mover_suspend_ready_a_ready(pcbAdesuspender); 
+        
+    } 
+    else if (respuesta_memoria == DESUSPENSION_NO) {
+        
+        log_error(logger, "PID: %d no se pudo des-suspender (Out Of Memory). Pasa a EXIT.", pcbAdesuspender->pid);
+        
+        // 1. Lo sacamos de la cola de suspendidos manualmente
+        pthread_mutex_lock(&mutex_suspend_ready);
+        list_remove_element(estado_suspend_ready->procesos, pcbAdesuspender);
+        pthread_mutex_unlock(&mutex_suspend_ready);
+
+        // 2. Liberamos sus recursos bloqueantes (viendo que lo hacés en las demás transiciones a EXIT)
+        liberar_mutexes_de_proceso(pcbAdesuspender);
+        
+        // 3. Usamos tu función comodín para mandarlo a la lista de EXIT
+        mover_a_exit_desde_estado(pcbAdesuspender, SUSP_READY);
+        
+        // Opcional: Si tenés un semáforo para avisarle al hilo de finalización que hay 
+        // un nuevo proceso en EXIT, acordate de postearlo acá.
+    }
 }
 
 void* planificador_mediano_plazo(void* arg) {

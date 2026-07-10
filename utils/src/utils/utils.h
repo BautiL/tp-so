@@ -80,7 +80,10 @@ typedef enum {
     SOLICITUD_CONTEXTO = 47,
     INFO_SWAP = 48,
 
-    TAMANIO_STICK=49
+    TAMANIO_STICK=49,
+
+    CREACION_OK=50,
+    CREACION_NO=51
 } op_code;
 
 typedef enum{

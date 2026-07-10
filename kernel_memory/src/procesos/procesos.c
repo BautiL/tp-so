@@ -1,12 +1,13 @@
 #include <utils/utils.h>
 #include <commons/log.h>
 #include <commons/string.h>
+#include <commons/collections/dictionary.h>
 #include <string.h>
 #include "procesos.h"
 #include "../logger/logger.h"
-#include "../estructuras/estructuras.h"
-#include "../segmentos/segmentos.h"
-#include "../swap/swap.h"
+#include "estructuras/estructuras.h"
+#include "segmentos/segmentos.h"
+#include "swap/swap.h"
 
 void liberar_contexto(t_contexto* contexto) {
     if (contexto == NULL) {
@@ -205,8 +206,73 @@ void suspender_proceso(uint32_t pid){
     proceso->suspendido = true;   
 }
 
-void des_suspender_proceso(uint32_t pid){
+void des_suspender_proceso(uint32_t pid) {
+    t_proceso* proceso = buscar_proceso(pid);
+    
+    if (proceso == NULL) {
+        log_error(logger, "Error: Se intentó des-suspender un proceso que no existe (PID: %d)", pid);
+        op_code respuesta = DESUSPENSION_NO;
+        send(memoria->fd_scheduler, &respuesta, sizeof(op_code), 0);
+        return;
+    }
 
+    // 1. Extraemos todos los valores (los t_segmento*) a una lista temporal
+    t_list* lista_segmentos = dictionary_elements(proceso->contexto->tabla_segmentos);
 
-    //send(scheduler DESUPENCION_OK || DESUPENCION_NO)
+    // 2. Iteramos la lista de la forma clásica
+    for (int i = 0; i < list_size(lista_segmentos); i++) {
+        
+        t_segmento* segmento = (t_segmento*) list_get(lista_segmentos, i);
+
+        // Solo restauramos los que están en disco
+        if (segmento->suspendido) {
+            
+            // Buscamos un hueco nuevo con Best/Worst Fit
+            t_bloque_memoria* hueco_libre = buscar_hueco(segmento->tamanio);
+
+            // Si no hay hueco, intentamos compactar
+            if (hueco_libre == NULL) {
+                log_info(logger, "No hay hueco continuo para restaurar segmento %d del PID %d. Solicitando compactación.", 
+                         segmento->sid, pid);
+                
+                op_code codigo = COMPACTACION;
+                send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
+                compactar_memoria(); // Esto pausa hasta que se compacta y avisa al scheduler
+
+                // Volvemos a buscar después de haber juntado todos los huecos libres
+                hueco_libre = buscar_hueco(segmento->tamanio);
+
+                // Si AÚN no hay hueco, significa que nos quedamos sin RAM (Out of Memory)
+                if (hueco_libre == NULL) {
+                    log_error(logger, "Out of Memory (OOM): No hay memoria total suficiente para des-suspender PID %d", pid);
+                    
+                    op_code respuesta_error = DESUSPENSION_NO;
+                    send(memoria->fd_scheduler, &respuesta_error, sizeof(op_code), 0);
+                    
+                    // IMPORTANTE: Liberamos la lista temporal antes del return
+                    list_destroy(lista_segmentos);
+                    return; 
+                }
+            }
+
+            // Asignamos la nueva base física al segmento
+            segmento->base = hueco_libre->base;
+
+            // Actualizamos tu lista administrativa
+            actualizar_bloques_memoria(segmento);
+
+            // Traemos los datos físicos desde el archivo SWAP a los Memory Sticks
+            restaurar_segmento_desde_swap(segmento);
+        }
+    }
+    
+    // 3. Destruimos la lista temporal al terminar.
+    // OJO: Usar solo list_destroy(). NO usar list_destroy_and_destroy_elements() 
+    // porque los segmentos reales siguen viviendo adentro del diccionario.
+    list_destroy(lista_segmentos);
+
+    // Si el while termina, todos los segmentos se restauraron con éxito
+    log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
+    op_code respuesta_ok = DESUSPENSION_OK;
+    send(memoria->fd_scheduler, &respuesta_ok, sizeof(op_code), 0);
 }

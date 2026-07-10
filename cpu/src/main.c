@@ -192,10 +192,6 @@ int main(int argc, char* argv[]) {
                 // 5. DESALOJO
                 log_info(logger, "Desalojando PID: %d", pcb_actual->pid);
                 
-                // Actualizamos el contexto en Memoria
-                // Devolvemos el control al Kernel Scheduler
-                // (Acá llamarías a tus funciones de envío con los FDs correspondientes)
-                
                 // Limpiamos la memoria del PCB actual antes de esperar al siguiente
                 free(pcb_actual);
                 pcb_actual = NULL;

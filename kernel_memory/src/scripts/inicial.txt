@@ -1,2 +1,2 @@
-INIT_PROC prueba_basica.txt 1
+INIT_PROC prueba_memoria.txt 1
 EXIT

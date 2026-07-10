@@ -43,8 +43,24 @@ void atender_cliente_nuevo(void* arg) {
 
         case HANDSHAKE_SWAP:
             log_info(logger, "Handshake recibido: SWAP.");
+            
+            // 1. Le contestamos al SWAP que lo aceptamos
             devolver_handshake(socket_cliente);
-            atender_swap(socket_cliente);
+
+            // 2. Esperamos que el SWAP nos mande su información inicial (INFO_SWAP)
+            op_code codigo_info;
+            int bytes = recv(socket_cliente, &codigo_info, sizeof(op_code), MSG_WAITALL);
+            
+            if (bytes > 0 && codigo_info == INFO_SWAP) {
+                // 3. Extraemos los tamaños, armamos el Bitmap y guardamos el socket
+                // globalmente en fd_cliente_swap para usarlo más adelante.
+                recibir_info(socket_cliente); 
+            } else {
+                log_error(logger, "Fallo en la conexión: Se esperaba INFO_SWAP del módulo SWAP.");
+            }
+            
+            // ¡Y listo! No llamamos a atender_swap() ni creamos hilos. 
+            // El case termina acá y el socket queda abierto y guardado.
             break;
             
         case HANDSHAKE_KERNEL_SCHEDULER:
