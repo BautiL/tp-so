@@ -191,11 +191,24 @@ void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio) {
 
 char* extraer_string_de_buffer(t_buffer* buffer) {
     int length;
-    // Las strings se mandan como: [TAMAÑO (int)][CONTENIDO (char*)]
-    extraer_de_buffer(buffer, &length, sizeof(int));
     
-    char* valor = malloc(length);
+    // 1. Extraemos el tamaño de la cadena
+    extraer_de_buffer(buffer, &length, sizeof(int));
+
+    // Validamos que no llegue basura por desalineación de red
+    if (length <= 0) {
+        // Devolvemos un string vacío dinámico para que el free() no explote
+        return strdup(""); 
+    }
+
+    // 2. Pedimos memoria: SIEMPRE +1 para el terminador nulo ('\0')
+    char* valor = malloc(length + 1);
+    
+    // 3. Extraemos el texto
     extraer_de_buffer(buffer, valor, length);
+    
+    // 4. Sellamos la cadena para evitar desbordamientos de memoria
+    valor[length] = '\0';
     
     return valor;
 }

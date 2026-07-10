@@ -10,71 +10,58 @@ void enviar_instruccion(int socket, char* instruccion) {
 
     op_code codigo = SOLICITUD_INSTRUCCION;
 
-    int size = strlen(instruccion) + 1;
+    // Solo la cantidad real de caracteres (sin el + 1)
+    int size = strlen(instruccion); 
  
     send(socket, &codigo, sizeof(op_code), 0);
-    //printf("%d\n", codigo);
-
     send(socket, &size, sizeof(int), 0);
-    //printf("%d\n", size);
-
     send(socket, instruccion, size, 0);
-    //printf("%s\n", instruccion);
     
 }
 
-char* obtener_instruccion(int pid, int pc) {
-    //TODO
-    //buscar y leer archivo de instrucciones
-    //por ahora devuelvo una instruccion
-/*
-    char path[100];
-    sprintf(path, "instruccion%d.txt", pid);
+char* obtener_instruccion(uint32_t pid, uint32_t pc) {
+    // 1. Buscamos la estructura administrativa del proceso en memoria
+    t_proceso* proceso = buscar_proceso(pid);
 
-    FILE* archivo = fopen(path, "r");
-
-    if (archivo == NULL)
-        return strdup("ERROR");
-
-    char linea[256];
-    int linea_actual = 0;
-
-    while (fgets(linea, sizeof(linea), archivo)) {
-
-        if (linea_actual == pc) {
-
-            fclose(archivo);
-
-            linea[strcspn(linea, "\n")] = '\0';
-
-            return strdup(linea);
-        }
-
-        linea_actual++;
+    if (proceso == NULL) {
+        log_error(logger, "Error: No se encontro el PID %u en memoria", pid);
+        return NULL;
     }
 
-    fclose(archivo);
+    // 2. Buscamos la instrucción específica usando el Program Counter como índice
+    // (Asegurate de que el campo se llame 'instrucciones' o cambialo al nombre real de tu lista en t_proceso)
+    char* instruccion_real = list_get(proceso->instrucciones, pc);
 
-    return strdup("FIN");
-    */
-    return strdup("SET AX 5");
+    if (instruccion_real == NULL) {
+        log_error(logger, "Error: El PC %u esta fuera de los limites para el PID %u", pc, pid);
+        return NULL;
+    }
+
+    // 3. Devolvemos una COPIA de la instrucción (Clonamos el string)
+    // Esto salva a la instrucción original en la lista, permitiendo que 
+    // manejar_pedido_instruccion le haga un free() tranquilo al paquete enviado.
+    return strdup(instruccion_real);
 }
 
 void manejar_pedido_instruccion(int socket_cpu) {
+    // 1. Consumimos todo el buffer de la red (esto saca el "8" del medio)
+    t_buffer* buffer = recibir_buffer(socket_cpu);
 
-    int pid;
-    int pc;
+    // 2. Extraemos los valores reales
+    uint32_t pid;
+    uint32_t pc;
+    extraer_de_buffer(buffer, &pid, sizeof(uint32_t));
+    extraer_de_buffer(buffer, &pc, sizeof(uint32_t));
 
-    recv(socket_cpu, &pid, sizeof(int), MSG_WAITALL);
-    recv(socket_cpu, &pc, sizeof(int), MSG_WAITALL);
-
-    log_info(logger, "Pedido instruccion PID=%d PC=%d", pid, pc);
+    // Ahora sí va a decir PID=0 PC=0, PID=0 PC=1, etc.
+    log_info(logger, "Pedido instruccion PID=%u PC=%u", pid, pc);
 
     char* instruccion = obtener_instruccion(pid, pc);
 
     enviar_instruccion(socket_cpu, instruccion);
 
     free(instruccion);
+    eliminar_buffer(buffer);
 }
 
 //ARREGLAR
@@ -96,13 +83,44 @@ void enviar_contexto(int socket_cpu, int pid){
     agregar_a_paquete(paquete, &proceso->contexto->edx, sizeof(int32_t));
     agregar_a_paquete(paquete, &proceso->contexto->si, sizeof(int32_t));
     agregar_a_paquete(paquete, &proceso->contexto->di, sizeof(int32_t));
-    int cantidad = dictionary_size(proceso->contexto->tabla_segmentos);
+    
+    // =================================================================
+    // ENVIAR LOS SEGMENTOS LINEALMENTE
+    // =================================================================
+    
+    // 1. Creamos la lista temporal
+    t_list* lista_temporal = list_create();
+
+    // 2. Declaramos la función auxiliar ACÁ ADENTRO (Nested Function de GCC)
+    // El iterador del diccionario le va a pasar cada clave y cada segmento a esta función
+    void extraer_segmento(char* key, void* value) {
+        // Al estar anidada, puede ver y modificar la 'lista_temporal' de afuera
+        list_add(lista_temporal, value);
+    }
+
+    // 3. Ejecutamos el iterador de las commons
+    dictionary_iterator(proceso->contexto->tabla_segmentos, extraer_segmento);
+    
+    // 4. Ahora sí, empaquetamos
+    int cantidad = list_size(lista_temporal);
     agregar_a_paquete(paquete, &cantidad, sizeof(int));
-    //falta enviar los segmentos
+
+    // Iteramos de forma secuencial metiendo cada campo al paquete
+    for (int i = 0; i < cantidad; i++) {
+        t_segmento* seg = list_get(lista_temporal, i); 
+        
+        agregar_a_paquete(paquete, &(seg->sid), sizeof(uint32_t));
+        agregar_a_paquete(paquete, &(seg->base), sizeof(uint32_t));
+        agregar_a_paquete(paquete, &(seg->tamanio), sizeof(uint32_t));
+    }
+
+    // 5. Destruimos el "transporte" sin matar a los segmentos reales
+    list_destroy(lista_temporal);
+
+    // =================================================================
 
     enviar_paquete(paquete, socket_cpu);
     eliminar_paquete(paquete);
-
 }
 
 void actualizar_contexto(int socket_cpu, t_buffer* buffer){
@@ -150,6 +168,7 @@ void enviar_info_ms(int socket_cpu, uint32_t direccion_fisica){
 void atender_cpu(int socket_cpu){
 
     while (1) {
+        log_info(logger, "Solicitud recibida de CPU (FD: %d)", socket_cpu);
 
         op_code codigo;
 
@@ -160,7 +179,7 @@ void atender_cpu(int socket_cpu){
             close(socket_cpu);
             return;
         }
-
+        log_info(logger, "antes del switch codigo: %d", codigo);
         switch(codigo) {
 
             case SOLICITUD_CONTEXTO: {
@@ -168,11 +187,13 @@ void atender_cpu(int socket_cpu){
                 int pid;
                 extraer_de_buffer(buffer, &pid, sizeof(int));
                 enviar_contexto(socket_cpu, pid);
+                break;
             }
 
             case ACTUALIZAR_CONTEXTO: {
                 t_buffer* buffer = recibir_buffer(socket_cpu);
                 actualizar_contexto(socket_cpu, buffer);
+                break;
             }
 
             case CONSULTA_STICK_POR_DIRECCION: {
@@ -180,9 +201,11 @@ void atender_cpu(int socket_cpu){
                 int direccion_fisica;
                 extraer_de_buffer(buffer, &direccion_fisica, sizeof(uint32_t));
                 enviar_info_ms(socket_cpu, direccion_fisica);
+                break;
             }
 
             case SOLICITUD_INSTRUCCION:{
+                log_info(logger, "Solicitud de instruccion recibida de CPU (FD: %d)", socket_cpu);
                 manejar_pedido_instruccion(socket_cpu);
                 break;
             }

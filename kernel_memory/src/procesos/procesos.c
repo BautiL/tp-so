@@ -107,48 +107,83 @@ t_proceso* buscar_proceso(uint32_t pid) {
     return proceso;
 }
 
-void crear_proceso(uint32_t pid, int length, char* path){
+void crear_proceso(uint32_t pid, int length, char* path) {
+    char* path_real;
 
+    // 1. Limpiamos basura invisible (\n, \r de Windows, espacios)
+    string_trim(&path);
+
+    // 2. Evaluamos qué tipo de ruta nos mandaron
+    if (string_starts_with(path, "/")) {
+        // Es una ruta absoluta (Ej: el PID 0 inicial)
+        path_real = strdup(path);
+    } else {
+        // Es un nombre corto (Ej: el PID 1 desde INIT_PROC)
+        char* path_base = memoria_config->scripts_basepath; 
+        path_real = string_from_format("%s/%s", path_base, path);
+    }
+
+    log_info(logger, "DEBUG RUTAS: Creando PID: %d - Abriendo archivo en: [%s]", pid, path_real);
+
+    // 3. Creamos las estructuras administrativas
+    t_proceso* proceso = calloc(1, sizeof(t_proceso));
     t_contexto* contexto = calloc(1, sizeof(t_contexto));
-    contexto->pc = 0;
-    contexto->ax = 0;
-    contexto->bx = 0;
-    contexto->cx = 0;
-    contexto->dx = 0;
-    contexto->eax = 0;
-    contexto->ebx = 0;
-    contexto->ecx = 0;
-    contexto->edx = 0;
-    contexto->si = 0;
-    contexto->di = 0;
+    
+    // ¡VITAL! Inicializamos el diccionario para evitar segfaults en el EXIT
     contexto->tabla_segmentos = dictionary_create();
 
-    t_proceso* proceso = calloc(1, sizeof(t_proceso));
     proceso->pid = pid;
-    proceso->path_codigo = path;
-    proceso->instrucciones = list_create();
+    proceso->path_codigo = path; 
     proceso->contexto = contexto;
     proceso->suspendido = false;
-    proceso->instrucciones = obtener_instrucciones(path);
+    
+    // 4. ¡PASAMOS EL PATH_REAL PARA QUE ENCUENTRE EL ARCHIVO!
+    proceso->instrucciones = obtener_instrucciones(path_real);
 
-    free(path);
+    // 5. Limpieza y registro final
+    free(path_real); 
     registrar_proceso(proceso);
 }
 
 void finalizar_proceso(uint32_t pid){
     t_proceso* proceso = buscar_proceso(pid);
+    
+    if(proceso == NULL) {
+        log_error(logger, "Error: Se intento finalizar el PID %d pero no existe.", pid);
+        return;
+    }
 
+    // 1. Limpieza de segmentos
     t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
     for (int i = 0; i < list_size(claves); i++) {
         char *key = list_get(claves, i);
-
         eliminar_segmento(pid, atoi(key));
     }
+    // ¡Destruimos la lista de claves que nos devolvió dictionary_keys!
+    list_destroy(claves); 
+    
+    // ¡Destruimos el diccionario de segmentos del contexto!
+    dictionary_destroy(proceso->contexto->tabla_segmentos);
 
+    // 2. Liberar estructuras internas del proceso
     free(proceso->contexto);
-    free(proceso->instrucciones);
-    dictionary_remove(memoria->procesos, string_itoa(pid));
+    
+    // ¡DESTRUCCIÓN SEGURA DE LA LISTA DE INSTRUCCIONES!
+    // Esto borra la lista Y le hace un free() interno a cada string (instrucción)
+    list_destroy_and_destroy_elements(proceso->instrucciones, free);
+
+    // Liberamos el path que habíamos guardado al crear el proceso
+    free(proceso->path_codigo);
+
+    // 3. Remover del diccionario de forma segura (sin fugas de itoa)
+    char* pid_str = string_itoa(pid);
+    dictionary_remove(memoria->procesos, pid_str);
+    free(pid_str); // ¡Liberamos el texto que generó itoa!
+
+    // 4. Finalmente, liberar el struct principal
     free(proceso);
+    
+    log_info(logger, "PID %d finalizado y purgado de la Memoria correctamente.", pid);
 }
 
 

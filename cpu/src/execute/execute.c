@@ -307,7 +307,6 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no existe para escribir.", dir_actual);
             // -- MANEJO DE ERROR FATAL (Idéntico al de arriba) --
-            free(buffer_consolidado);
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
             t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO);
@@ -666,27 +665,32 @@ void syscall_init_proc(char* archivo_instrucciones, uint32_t prioridad) {
 
     // 1. PC++ y guardar contexto
     aumentar_pc();
-
     actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
 
     // 2. Armamos el paquete
-    t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
+    t_paquete* paquete = crear_paquete(SYSCALL);
 
     t_syscalls codigo_syscall = INIT_PROC;
-    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
+    agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls));
 
-    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    // =========================================================
+    // ¡EL PID VUELVE ACÁ!
+    // Porque handle_syscall lo extrae globalmente antes del switch
+    // =========================================================
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
-    uint32_t longitud_nombre = strlen(archivo_instrucciones) + 1;
-    agregar_a_paquete(paquete, &longitud_nombre, sizeof(uint32_t));
+
+    // 3. Empaquetamos el string
+    int longitud_nombre = strlen(archivo_instrucciones);
+    agregar_a_paquete(paquete, &longitud_nombre, sizeof(int));
     agregar_a_paquete(paquete, archivo_instrucciones, longitud_nombre);
+    
+    // 4. Empaquetamos la prioridad al final
     agregar_a_paquete(paquete, &prioridad, sizeof(int));
 
-    // 3. Enviamos
+    // 5. Enviamos
     enviar_paquete(paquete, fd_kernel_scheduler);
     eliminar_paquete(paquete);
     
-    // 4. Levantamos bandera
     desalojo_por_syscall = true;
 }
 

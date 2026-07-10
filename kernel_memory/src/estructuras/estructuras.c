@@ -9,6 +9,7 @@ t_swap* swap;
 
 void inicializar_estructuras_memoria(t_config* archivo_config){
     memoria = malloc(sizeof(t_kernel_memory));
+    swap = malloc(sizeof(t_swap));
 
     memoria->procesos = dictionary_create();
     memoria->bloques_memoria = list_create();

@@ -41,7 +41,11 @@ t_pcb* pcb = malloc(sizeof(t_pcb));
 }
 
 void crear_proceso_inicial(char* path) {
-    inicializar_creacion_de_proceso(0, 0, path);
+    int pid_inicial = pid_counter;
+    pid_counter++; 
+    
+    // Le pasamos el PID dinámico (que la primera vez valdrá 0)
+    inicializar_creacion_de_proceso(pid_inicial, 0, path);
 }
 
 //=================PLANIFICADOR LARGO PLAZO=========================

@@ -1,0 +1,2 @@
+INIT_PROC prueba_basica.txt 1
+EXIT

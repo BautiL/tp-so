@@ -20,7 +20,7 @@ int fd_memory_stick = -1;
 uint32_t tam_max_segmento = 0;
 t_pcb* pcb_actual = NULL;
 
-void conectarse_a_servidores(t_config* config, t_log* logger) {
+void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_real) {
     op_code cpu_id = HANDSHAKE_CPU;
     // 1. Conexión a Kernel Memory
     char* ip_memoria = config_get_string_value(config, "IP_KERNEL_MEMORY");
@@ -41,7 +41,18 @@ void conectarse_a_servidores(t_config* config, t_log* logger) {
     
     if (fd_kernel_scheduler != -1) {
         log_info(logger, "Conectado a Kernel Scheduler (FD: %d)", fd_kernel_scheduler);
+
         send(fd_kernel_scheduler, &cpu_id, sizeof(op_code), 0);
+        
+        send(fd_kernel_scheduler, &identificador_real, sizeof(int), 0);
+        
+        // 3. Esperamos el OK del Scheduler para no desalinear los sockets
+        int respuesta_scheduler;
+        recv(fd_kernel_scheduler, &respuesta_scheduler, sizeof(int), MSG_WAITALL);
+        
+        if (respuesta_scheduler == 1) {
+            log_info(logger, "Handshake con Scheduler completado exitosamente.");
+        }
     }
 
     // 3. Conexión a Memory Stick
@@ -118,7 +129,7 @@ t_pcb* deserializar_pcb(t_buffer* buffer) {
 int main(int argc, char* argv[]) {
     saludar("cpu");
     config_name = argv[1];
-    id = argv[2];
+    int id = atoi(argv[2]);
     // Asegurate de que logger sea global si lo usás en fetch.c
     logger = log_create("cpu.log", "CPU", 1, LOG_LEVEL_INFO);
     t_config* config = config_create(config_name);
@@ -129,7 +140,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    conectarse_a_servidores(config, logger);
+    conectarse_a_servidores(config, logger, id);
 
     // ==============================================================
     // EL CICLO PRINCIPAL DE LA CPU
@@ -150,11 +161,14 @@ int main(int argc, char* argv[]) {
             // 2. Le pedimos el contexto a la Memoria
             t_paquete* peticion_contexto = crear_paquete(SOLICITUD_CONTEXTO);
             agregar_a_paquete(peticion_contexto, &pid_recibido, sizeof(uint32_t));
+            log_info(logger, "DEBUG RED: fd_kernel_scheduler vale %d y fd_kernel_memory vale %d", fd_kernel_scheduler, fd_kernel_memory);
             enviar_paquete(peticion_contexto, fd_kernel_memory);
+            log_info(logger, "Enviada solicitud de contexto para PID: %d a Kernel Memory", pid_recibido);
             eliminar_paquete(peticion_contexto);
 
             // 3. Recibimos el contexto y lo asignamos al global
             op_code rta_memoria = recibir_operacion(fd_kernel_memory);
+            log_info(logger, "DEBUG RED: Operación recibida de Kernel Memory: %d", rta_memoria);
             if (rta_memoria == CONTEXTO_EJECUCION) {
                 t_buffer* buffer_memoria = recibir_buffer(fd_kernel_memory);
                 

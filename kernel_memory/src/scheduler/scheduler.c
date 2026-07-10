@@ -140,8 +140,9 @@ void atender_scheduler(int socket_scheduler) {
             int length;
             extraer_de_buffer(buffer, &length, sizeof(int));
 
-            char *path = malloc(length);
-            extraer_de_buffer(buffer, &path, length);
+            char *path = malloc(length + 1);
+            extraer_de_buffer(buffer, path, length);
+            path[length] = '\0';
 
             eliminar_buffer(buffer);
 

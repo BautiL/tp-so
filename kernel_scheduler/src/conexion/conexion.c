@@ -35,10 +35,15 @@ void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
 
 void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
     t_paquete* rutaInicial = crear_paquete(CREAR_PROCESO);
+    
+    // Primero el PID, tal como lo extrae la Memoria
     agregar_a_paquete(rutaInicial, &pid, sizeof(int));
-    int len = strlen(path) + 1;
+    
+    // Solo la longitud real de los caracteres
+    int len = strlen(path); 
     agregar_a_paquete(rutaInicial, &len, sizeof(int));
     agregar_a_paquete(rutaInicial, path, len);
+    
     enviar_paquete(rutaInicial, fd_cliente_kernel_Memory);
     eliminar_paquete(rutaInicial);
 }
@@ -420,7 +425,6 @@ static void handle_syscall(int socket_cliente){
     extraer_de_buffer(buffer, &pid, sizeof(int));
     char* sys = syscall_a_string(syscall);
     log_info(logger, "## (%d) - Solicitó syscall: %s",pid,sys);
-    free(sys);
     t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
     switch (syscall)
     {
@@ -653,6 +657,7 @@ void *atender_cliente(void* args){
                 break;
             }
         default:
+            log_info(logger, "op: %d", cod_op);
             log_warning(logger,"Operación desconocida");
             break;
         }

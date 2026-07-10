@@ -76,12 +76,17 @@ void decode(char* instruccion) {
         else parametros_incorrectos();
     }
     else if (strcmp(instruccion_separada[0], "INIT_PROC") == 0) {
+        string_to_lower(instruccion_separada[1]);
         if (chequear_cantidad(instruccion_separada, 3)) syscall_init_proc(instruccion_separada[1], (uint32_t)atoi(instruccion_separada[2]));
         else parametros_incorrectos();
     }
     else if (strcmp(instruccion_separada[0], "EXIT") == 0) {
         if (chequear_cantidad(instruccion_separada, 1)) syscall_exit();
         else parametros_incorrectos();
+    }
+    else {
+        log_error(logger, "Comando desconocido o string corrupto: [%s]", instruccion_separada[0]);
+        desalojo_por_error = true;
     }
 }
 

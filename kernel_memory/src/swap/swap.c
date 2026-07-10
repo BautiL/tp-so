@@ -66,6 +66,7 @@ void atender_swap(int socket_swap){
 
             case INFO_SWAP: {
                 recibir_info(socket_swap);
+                break;
             }
 
             case ESCRITURA_SWAP_OK: {
