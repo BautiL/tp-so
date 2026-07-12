@@ -36,6 +36,7 @@ typedef struct {
     int             socket_io_asignada; 
     estado_proceso  estado;
     bool suspension_cancelada;
+    bool esperando_memoria;
 } t_pcb;
 
 #endif

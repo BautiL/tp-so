@@ -32,6 +32,7 @@ void *atender_cliente(void* args);
 void limpiar_recursos(t_config *config);
 t_config* iniciar_config(char* path_config);
 t_log* iniciar_logger(void);
+void intentar_compactar(void);
 
 //Envio
 

@@ -179,8 +179,10 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
         log_info(logger, "No hay hueco continuo. Solicitando compactación a Scheduler...");
         
         op_code codigo = COMPACTACION;
-        send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
-        
+        t_paquete* p_compactacion = crear_paquete(codigo);
+        agregar_a_paquete(p_compactacion, &pid, sizeof(int));
+        enviar_paquete(p_compactacion, memoria->fd_scheduler);
+        eliminar_paquete(p_compactacion);
         compactar_memoria(); // Esto pausa y hace el ida y vuelta con el Scheduler
         
         // ¡AHORA SÍ! La compactación terminó. Volvemos a buscar:
@@ -195,8 +197,10 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
             
             // Le avisamos al Scheduler que aborte la misión
             op_code respuesta_error = CREACION_NO; // Usá el OpCode que tengas en tu enum
-            send(memoria->fd_scheduler, &respuesta_error, sizeof(op_code), 0);
-            
+            t_paquete* a_enviar = crear_paquete(respuesta_error);
+            agregar_a_paquete(a_enviar, &pid, sizeof(int));
+            enviar_paquete(a_enviar, memoria->fd_scheduler);
+            eliminar_paquete(a_enviar);
             return; // Cortamos la ejecución de la función acá
         }
     } 
@@ -209,7 +213,10 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
     // 3. ¡EL MENSAJE PERDIDO! Le confirmamos el éxito al Scheduler
     log_info(logger, "Segmento ID %d creado en base %d para PID %d", sid, nuevo_segmento->base, pid);
     op_code respuesta_ok = CREACION_OK; // Usá el OpCode que tengas en tu enum
-    send(memoria->fd_scheduler, &respuesta_ok, sizeof(op_code), 0);
+    t_paquete* a_enviar = crear_paquete(respuesta_ok);
+    agregar_a_paquete(a_enviar, &pid, sizeof(int));
+    enviar_paquete(a_enviar, memoria->fd_scheduler);
+    eliminar_paquete(a_enviar);
 }
 
 void eliminar_segmento(uint32_t pid, uint32_t sid){

@@ -8,6 +8,14 @@ bool compactacion_activada = false;
 bool confirmacion_compactacion_enviada = false;
 sem_t sem_fin_compactacion;
 
+pthread_mutex_t mutex_compactacion = PTHREAD_MUTEX_INITIALIZER;
+int syscalls_no_bloqueantes_en_curso = 0;
+int pid_esperando_compactacion = -1;
+bool desalojos_enviados = false;
+
+t_list* mem_allocs_holdeados = NULL;
+pthread_mutex_t mutex_mem_allocs_holdeados = PTHREAD_MUTEX_INITIALIZER;
+
 t_algoritmo_planificacion string_a_algoritmo(char* algoritmo){
 
     if(strcmp(algoritmo, "FIFO") == 0){

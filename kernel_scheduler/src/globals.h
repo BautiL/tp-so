@@ -27,6 +27,21 @@ extern bool compactacion_activada;
 extern sem_t sem_fin_compactacion;
 extern bool confirmacion_compactacion_enviada;
 
+extern pthread_mutex_t mutex_compactacion;
+extern int syscalls_no_bloqueantes_en_curso;
+extern int pid_esperando_compactacion;
+extern bool desalojos_enviados;
+
+// nuevos: cola de mem_alloc holdeados mientras hay compactación
+typedef struct {
+    int pid;
+    int id_segmento;
+    int tamanio;
+} t_mem_alloc_pendiente;
+
+extern t_list* mem_allocs_holdeados;
+extern pthread_mutex_t mutex_mem_allocs_holdeados;
+
 void cargar_variables(t_config* config);
 t_algoritmo_planificacion string_a_algoritmo(char* algoritmo);
 void activar_compactacion();

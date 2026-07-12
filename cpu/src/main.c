@@ -145,62 +145,62 @@ int main(int argc, char* argv[]) {
     // ==============================================================
     // EL CICLO PRINCIPAL DE LA CPU
     // ==============================================================
-    while (1) {
-        log_info(logger, "CPU ociosa. Esperando PID del Kernel Scheduler...");
-        
-        // 1. Esperamos que el Kernel nos despache un proceso
-        op_code operacion_kernel = recibir_operacion(fd_kernel_scheduler);
-        
-        if (operacion_kernel == EJECUTAR_PROCESO) {
-            t_buffer* buffer_kernel = recibir_buffer(fd_kernel_scheduler);
-            uint32_t pid_recibido = extraer_uint32_del_buffer(buffer_kernel);
-            eliminar_buffer(buffer_kernel);
-            
-            log_info(logger, "Kernel despachó el PID: %d. Solicitando contexto...", pid_recibido);
+while (1) {
+    log_info(logger, "CPU ociosa. Esperando PID del Kernel Scheduler...");
 
-            // 2. Le pedimos el contexto a la Memoria
-            t_paquete* peticion_contexto = crear_paquete(SOLICITUD_CONTEXTO);
-            agregar_a_paquete(peticion_contexto, &pid_recibido, sizeof(uint32_t));
-            log_info(logger, "DEBUG RED: fd_kernel_scheduler vale %d y fd_kernel_memory vale %d", fd_kernel_scheduler, fd_kernel_memory);
-            enviar_paquete(peticion_contexto, fd_kernel_memory);
-            log_info(logger, "Enviada solicitud de contexto para PID: %d a Kernel Memory", pid_recibido);
-            eliminar_paquete(peticion_contexto);
+    op_code operacion_kernel = recibir_operacion(fd_kernel_scheduler);
 
-            // 3. Recibimos el contexto y lo asignamos al global
-            op_code rta_memoria = recibir_operacion(fd_kernel_memory);
-            log_info(logger, "DEBUG RED: Operación recibida de Kernel Memory: %d", rta_memoria);
-            if (rta_memoria == CONTEXTO_EJECUCION) {
-                t_buffer* buffer_memoria = recibir_buffer(fd_kernel_memory);
-                
-                // Deserializamos el contexto (Ajustá el nombre de tu función)
-                pcb_actual = deserializar_pcb(buffer_memoria);
-                eliminar_buffer(buffer_memoria);
+    if (operacion_kernel == EJECUTAR_PROCESO) {
+        t_buffer* buffer_kernel = recibir_buffer(fd_kernel_scheduler);
+        uint32_t pid_recibido = extraer_uint32_del_buffer(buffer_kernel);
+        eliminar_buffer(buffer_kernel);
+        log_info(logger, "Kernel despachó el PID: %d. Solicitando contexto...", pid_recibido);
 
-                bool fin_de_proceso = false;
+        t_paquete* peticion_contexto = crear_paquete(SOLICITUD_CONTEXTO);
+        agregar_a_paquete(peticion_contexto, &pid_recibido, sizeof(uint32_t));
+        log_info(logger, "DEBUG RED: fd_kernel_scheduler vale %d y fd_kernel_memory vale %d", fd_kernel_scheduler, fd_kernel_memory);
+        enviar_paquete(peticion_contexto, fd_kernel_memory);
+        log_info(logger, "Enviada solicitud de contexto para PID: %d a Kernel Memory", pid_recibido);
+        eliminar_paquete(peticion_contexto);
 
-                // 4. CICLO DE INSTRUCCIÓN
-                while (!fin_de_proceso) {
-                    fetch(); // Ahora usará la red internamente
-                    
-                    if(desalojo_por_syscall || desalojo_por_error || check_interrupt()) {
-                        fin_de_proceso = true;
-                        desalojo_por_syscall = false;
-                        desalojo_por_error = false;
-                    }
+        op_code rta_memoria = recibir_operacion(fd_kernel_memory);
+        log_info(logger, "DEBUG RED: Operación recibida de Kernel Memory: %d", rta_memoria);
+        if (rta_memoria == CONTEXTO_EJECUCION) {
+            t_buffer* buffer_memoria = recibir_buffer(fd_kernel_memory);
+            pcb_actual = deserializar_pcb(buffer_memoria);
+            eliminar_buffer(buffer_memoria);
+
+            bool fin_de_proceso = false;
+
+            while (!fin_de_proceso) {
+                fetch();
+                if (desalojo_por_syscall || desalojo_por_error || check_interrupt()) {
+                    fin_de_proceso = true;
+                    desalojo_por_syscall = false;
+                    desalojo_por_error = false;
                 }
-
-                // 5. DESALOJO
-                log_info(logger, "Desalojando PID: %d", pcb_actual->pid);
-                
-                // Limpiamos la memoria del PCB actual antes de esperar al siguiente
-                free(pcb_actual);
-                pcb_actual = NULL;
             }
-        } else {
-            log_error(logger, "Se desconectó el Kernel o mandó un código inválido.");
-            break; // Salimos del while(1) si se cae el servidor
+
+            log_info(logger, "Desalojando PID: %d", pcb_actual->pid);
+            free(pcb_actual);
+            pcb_actual = NULL;
         }
+
+    } else if (operacion_kernel == INTERRUPCION_FIN_DE_QUANTUM ||
+               operacion_kernel == INTERRUPCION_DESALOJO_POR_PRIORIDAD ||
+               operacion_kernel == INTERRUPCION_DESALOJO_POR_COMPACTACION) {
+        // CPU ya estaba ociosa, la interrupción llegó tarde (race condition normal)
+        // HAY QUE leer el buffer igual para no corromper el socket
+        t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
+        uint32_t pid_interrumpido = extraer_uint32_del_buffer(buffer);
+        eliminar_buffer(buffer);
+        log_warning(logger, "Interrupción (op=%d, PID=%d) llegó con CPU ociosa. Descartada.",operacion_kernel, pid_interrumpido);
+
+    } else {
+        log_error(logger, "Se desconectó el Kernel o mandó un código inválido.");
+        break;
     }
+}
 
     limpiar_recursos(logger, config);
     return 0;

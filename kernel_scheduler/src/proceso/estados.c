@@ -493,6 +493,10 @@ t_pcb* buscar_pcb_por_pid(int pid, t_estado* estado){
     return pcb;
 }
 
+t_pcb* buscar_pcb_ready_por_pid(int pid){
+    return buscar_pcb_por_pid(pid,estado_ready);
+}
+
 t_pcb* buscar_pcb_block_por_pid(int pid){
     return buscar_pcb_por_pid(pid, estado_block);
 }

@@ -12,35 +12,64 @@ pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
 void* manejar_interrupt(void* arg) {
     while (1) {
         op_code operacion = recibir_operacion(fd_kernel_scheduler);
-        log_warning(logger, "## Interrupción recibida");
+        log_warning(logger, "## Interrupción recibida: %d", operacion);
 
-        if (operacion == INTERRUPCION_FIN_DE_QUANTUM) {
-            t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
-            uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
-            eliminar_buffer(buffer);
-            
-            // Guardamos la interrupción de forma segura
-            pthread_mutex_lock(&mutex_interrupcion);
-            hay_interrupcion = true;
-            pid_a_interrumpir = pid_recibido;
-            motivo_actual = INT_QUANTUM;
-            pthread_mutex_unlock(&mutex_interrupcion);
-            
-            log_warning(logger, "Llegó interrupción de Quantum para PID: %d", pid_recibido);
+        t_motivo_interrupcion motivo_mapeado;
+
+        switch (operacion) {
+            case INTERRUPCION_FIN_DE_QUANTUM:
+                motivo_mapeado = INT_QUANTUM;
+                break;
+            case INTERRUPCION_DESALOJO_POR_PRIORIDAD:
+                motivo_mapeado = INT_DESALOJO_POR_PRIORIDAD;
+                break;
+            case INTERRUPCION_DESALOJO_POR_COMPACTACION:
+                motivo_mapeado = INT_DESALOJO_POR_COMPACTACION;
+                break;
+            default:
+                log_warning(logger, "Operación desconocida: %d", operacion);
+                continue;
         }
+
+        t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
+        uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
+        eliminar_buffer(buffer);
+
+        pthread_mutex_lock(&mutex_interrupcion);
+        hay_interrupcion = true;
+        pid_a_interrumpir = pid_recibido;
+        motivo_actual = motivo_mapeado;
+        pthread_mutex_unlock(&mutex_interrupcion);
+
+        log_warning(logger, "Interrupción para PID %d, motivo: %d", pid_recibido, motivo_mapeado);
     }
     return NULL;
 }
 
 void devolver_interrupcion_al_kernel(uint32_t pid, t_motivo_interrupcion motivo, int socket_kernel) {
-    // 1. Usamos el motivo (ej: FIN_DE_QUANTUM) como código de operación de red
-    t_paquete* paquete = crear_paquete(motivo); 
+   t_paquete* paquete = crear_paquete(PROCESO_DESALOJADO);
 
-    // 2. Como el Kernel ya tiene el PCB gigante guardado de su lado, 
-    // solo hace falta mandarle el número de PID para que sepa cuál es.
-    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    // Mapeamos el motivo de interrupción al motivo de desalojo que Kernel entiende
+    t_motivo_desalojo motivo_desalojo;
+    switch (motivo) {
+        case INT_QUANTUM:
+            motivo_desalojo = DESALOJO_POR_FIN_DE_QUANTUM;
+            break;
+        case INT_DESALOJO_POR_PRIORIDAD:
+            motivo_desalojo = DESALOJO_POR_PRIORIDAD;
+            break;
+        case INT_DESALOJO_POR_COMPACTACION:
+            motivo_desalojo = DESALOJO_POR_COMPACTACION;
+            break;
+        default:
+            motivo_desalojo = DESALOJO_POR_FIN_DE_QUANTUM;
+            break;
+    }
 
-    // 3. Enviamos y limpiamos
+    // Kernel extrae primero motivo, después pid (ese es el orden en handle_proceso_desalojado)
+    agregar_a_paquete(paquete, &motivo_desalojo, sizeof(t_motivo_desalojo));
+    agregar_a_paquete(paquete, &pid, sizeof(int)); // int, no uint32_t, para que coincida
+
     enviar_paquete(paquete, socket_kernel);
     eliminar_paquete(paquete);
 

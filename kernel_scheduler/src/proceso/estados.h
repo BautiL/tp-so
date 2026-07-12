@@ -96,4 +96,6 @@ t_pcb* buscar_pcb_block_por_pid(int pid);
 
 t_pcb* buscar_pcb_exec_por_pid(int pid);
 
+t_pcb* buscar_pcb_ready_por_pid(int pid);
+
 #endif
