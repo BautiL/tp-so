@@ -28,6 +28,8 @@ bool verificar_segmentation_fault(t_direccion_logica_separada dir_logica, uint32
 
     // 3. Verificamos que no se pase del tamaño del segmento
     if (dir_logica.desplazamiento + bytes_a_leer > segmento->tamanio) {
+        log_error(logger, "Segmentation Fault: Desplazamiento %d + bytes a leer %d excede tamaño del segmento %d", 
+                  dir_logica.desplazamiento, bytes_a_leer, segmento->tamanio);
         log_error(logger, "Segmentation Fault: Overflow en segmento %d", dir_logica.numero_segmento);
         return true;
     }

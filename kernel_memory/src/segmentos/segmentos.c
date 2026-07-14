@@ -11,11 +11,11 @@ t_bloque_memoria* buscar_hueco(int tamanio){
     
     char* algoritmo = memoria_config->allocation_strategy;
 
-    if (strcmp(algoritmo, "BEST") == 0)
-        return buscar_hueco_best_fit(tamanio);
+    log_info(logger, "Buscando hueco de tamaño %d usando algoritmo %s", tamanio, algoritmo);
 
-    if (strcmp(algoritmo, "WORST") == 0)
-        return buscar_hueco_worst_fit(tamanio);
+    if (strcmp(algoritmo, "BEST") == 0) return buscar_hueco_best_fit(tamanio);
+
+    if (strcmp(algoritmo, "WORST") == 0) return buscar_hueco_worst_fit(tamanio);
 
     return NULL;
 }
@@ -37,6 +37,7 @@ t_bloque_memoria* buscar_hueco_best_fit(uint32_t tamanio_necesario){
         }
     }
 
+    log_info(logger, "Mejor hueco encontrado: Base=%d, Tamaño=%d", mejor_hueco ? mejor_hueco->base : -1, mejor_hueco ? mejor_hueco->tamanio : -1);
     return mejor_hueco;
 }
 
@@ -143,29 +144,46 @@ int obtener_indice(uint32_t nueva_base){
     return list_size(memoria->bloques_memoria);
 }
 
-void actualizar_bloques_memoria(t_segmento* nuevo_segmento){
-    t_bloque_memoria* nuevo_bloque = malloc(sizeof(t_bloque_memoria));
-    nuevo_bloque->libre = false;
-    nuevo_bloque->base = nuevo_segmento->base;
-    nuevo_bloque->tamanio = nuevo_segmento->tamanio;
-    nuevo_bloque->pid = nuevo_segmento->pid;
-    nuevo_bloque->sid = nuevo_segmento->sid;
+void actualizar_bloques_memoria(t_segmento* nuevo_segmento) {
+    int index_hueco = -1;
+    t_bloque_memoria* hueco = NULL;
 
-    int index = obtener_indice(nuevo_segmento->base);
-    list_add_in_index(memoria->bloques_memoria, index, nuevo_bloque);
-    
-    t_bloque_memoria* hueco_libre = list_get(memoria->bloques_memoria, index+1);
-    
-    // 1. Achicamos el tamaño y movemos la base
-    hueco_libre->base += nuevo_segmento->tamanio;
-    hueco_libre->tamanio -= nuevo_segmento->tamanio;
-
-    // 2. Si el hueco se consumió por completo, lo eliminamos de la lista
-    if (hueco_libre->tamanio == 0) {
-        list_remove(memoria->bloques_memoria, index + 1);
-        free(hueco_libre);
+    // 1. Buscamos el hueco exacto (sin depender de funciones externas)
+    for(int i = 0; i < list_size(memoria->bloques_memoria); i++) {
+        t_bloque_memoria* b = list_get(memoria->bloques_memoria, i);
+        if (b->libre && b->base == nuevo_segmento->base && b->tamanio >= nuevo_segmento->tamanio) {
+            index_hueco = i;
+            hueco = b;
+            break;
+        }
     }
-};
+
+    if (hueco == NULL) {
+        log_error(logger, "CRÍTICO: No se encontró un hueco válido en base %d", nuevo_segmento->base);
+        return;
+    }
+
+    // Calculamos cuánto espacio va a sobrar ANTES de modificar nada
+    int espacio_sobrante = hueco->tamanio - nuevo_segmento->tamanio;
+
+    // 2. Transformamos el hueco actual en el bloque ocupado (reutilizamos el nodo)
+    hueco->libre = false;
+    hueco->tamanio = nuevo_segmento->tamanio;
+    hueco->pid = nuevo_segmento->pid;
+    hueco->sid = nuevo_segmento->sid;
+
+    // 3. Si sobró espacio, creamos un hueco nuevo para ese resto y lo insertamos adelante
+    if (espacio_sobrante > 0) {
+        t_bloque_memoria* nuevo_hueco = calloc(1, sizeof(t_bloque_memoria)); // Limpio con calloc
+        nuevo_hueco->base = hueco->base + hueco->tamanio;
+        nuevo_hueco->tamanio = espacio_sobrante;
+        nuevo_hueco->libre = true;
+        nuevo_hueco->pid = -1;
+        nuevo_hueco->sid = -1;
+
+        list_add_in_index(memoria->bloques_memoria, index_hueco + 1, nuevo_hueco);
+    }
+}
 
 void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
     t_segmento* nuevo_segmento = malloc(sizeof(t_segmento));

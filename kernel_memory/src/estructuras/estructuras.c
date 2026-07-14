@@ -22,9 +22,12 @@ void inicializar_estructuras_memoria(t_config* archivo_config){
     swap->tamanio_total_swap = 0;
     swap->cantidad_bloques = 0;
 
-    t_bloque_memoria* bloque_inicial = malloc(sizeof(t_bloque_memoria));
+    t_bloque_memoria* bloque_inicial = calloc(1, sizeof(t_bloque_memoria));
     bloque_inicial->base = 0;
     bloque_inicial->tamanio = memoria->tamanio_total;
+    bloque_inicial->libre = true; 
+    bloque_inicial->pid = -1;
+    bloque_inicial->sid = -1;
     list_add(memoria->bloques_memoria, bloque_inicial);
 
     memoria_config = malloc(sizeof(t_kernel_memory_config));

@@ -35,6 +35,7 @@ void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
 }
 
 void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
+    log_info(logger, "Enviando solicitud de creación de proceso a Kernel Memory: PID=%d, Path=%s", pid, path);
     t_paquete* rutaInicial = crear_paquete(CREAR_PROCESO);
     
     // Primero el PID, tal como lo extrae la Memoria
@@ -788,6 +789,7 @@ static void handle_syscall(int socket_cliente){
         int pidNuevoProceso = pid_counter++;
 
         path = extraer_string_de_buffer(buffer);
+        log_info(logger, "## (%d) - Solicitó INIT_PROC: %s", pidNuevoProceso, path);
         extraer_de_buffer(buffer, &prioridad, sizeof(int));
         inicializar_creacion_de_proceso(pidNuevoProceso, prioridad, path);
         mover_exec_a_ready(pcb);

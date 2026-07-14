@@ -40,7 +40,7 @@ char* obtener_instruccion(uint32_t pid, uint32_t pc) {
     // 3. Devolvemos una COPIA de la instrucción (Clonamos el string)
     // Esto salva a la instrucción original en la lista, permitiendo que 
     // manejar_pedido_instruccion le haga un free() tranquilo al paquete enviado.
-    return strdup(instruccion_real);
+    return instruccion_real;
 }
 
 void manejar_pedido_instruccion(int socket_cpu) {
@@ -60,7 +60,6 @@ void manejar_pedido_instruccion(int socket_cpu) {
 
     enviar_instruccion(socket_cpu, instruccion);
 
-    free(instruccion);
     eliminar_buffer(buffer);
 }
 

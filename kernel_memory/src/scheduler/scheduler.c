@@ -146,6 +146,8 @@ void atender_scheduler(int socket_scheduler) {
 
             eliminar_buffer(buffer);
 
+            log_info(logger, "Solicitud de creación de proceso recibida: PID=%d, Path=%s", pid, path);
+
             crear_proceso(pid, length, path);
 
             t_paquete* paquete = crear_paquete(PROCESO_CREADO_OK);

@@ -37,7 +37,7 @@ void atender_cliente_nuevo(void* arg) {
     switch (codigo_handshake) {
         case HANDSHAKE_CPU:
             log_info(logger, "Handshake recibido: CPU.");
-            devolver_handshake(socket_cliente);
+            send(socket_cliente, &memoria_config->segment_max_size, sizeof(int), 0);
             atender_cpu(socket_cliente);
             break;
 

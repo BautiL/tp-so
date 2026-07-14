@@ -13,6 +13,7 @@ pthread_mutex_t mutex_desuspension = PTHREAD_MUTEX_INITIALIZER;
 int pid_en_desuspension = -1; 
 
 void inicializar_creacion_de_proceso(int pid, int prioridad, char* path){
+    log_info(logger, "Inicializando creación de proceso: PID=%d, Prioridad=%d, Path=%s", pid, prioridad, path);
     if(algoritmo_actual == MULTINIVEL){
         if(prioridad < 0 || prioridad >= cantidad_colas){
             log_error(logger,"Prioridad invalida %d. Prioridad Maxima: %d",prioridad,cantidad_colas);

@@ -23,7 +23,7 @@ void recibir_tamanio(int socket_memory_stick){
         t_bloque_memoria *nuevo_bloque = malloc(sizeof(t_bloque_memoria));
         nuevo_bloque->base = memoria->tamanio_total;
         nuevo_bloque->tamanio = tamanio;
-        nuevo_bloque->libre = false;
+        nuevo_bloque->libre = true;
         nuevo_bloque->pid = -1;
         nuevo_bloque->sid = -1;
         list_add(memoria->bloques_memoria, nuevo_bloque);

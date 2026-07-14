@@ -117,9 +117,10 @@ void crear_proceso(uint32_t pid, int length, char* path) {
     // 2. Evaluamos qué tipo de ruta nos mandaron
     if (string_starts_with(path, "/")) {
         // Es una ruta absoluta (Ej: el PID 0 inicial)
-        path_real = strdup(path);
+        path_real = path;
     } else {
         // Es un nombre corto (Ej: el PID 1 desde INIT_PROC)
+        log_info(logger, "DEBUG RUTAS: Path antes de string format: [%s]", path);
         char* path_base = memoria_config->scripts_basepath; 
         path_real = string_from_format("%s/%s", path_base, path);
     }

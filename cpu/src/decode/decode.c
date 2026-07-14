@@ -76,7 +76,7 @@ void decode(char* instruccion) {
         else parametros_incorrectos();
     }
     else if (strcmp(instruccion_separada[0], "INIT_PROC") == 0) {
-        string_to_lower(instruccion_separada[1]);
+        log_info(logger, "Instrucción INIT_PROC recibida con path: %s y tamaño: %s", instruccion_separada[1], instruccion_separada[2]);
         if (chequear_cantidad(instruccion_separada, 3)) syscall_init_proc(instruccion_separada[1], (uint32_t)atoi(instruccion_separada[2]));
         else parametros_incorrectos();
     }
@@ -91,7 +91,6 @@ void decode(char* instruccion) {
 }
 
 char** preparar_instruccion(char* instruccion) {
-    string_to_upper(instruccion);
     return string_split(instruccion, " ");
 }
 

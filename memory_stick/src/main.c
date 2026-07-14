@@ -103,6 +103,14 @@ int main(int argc, char* argv[]) {
         op_code mi_id = HANDSHAKE_MEMORY_STICK;
         send(fd_kernel, &mi_id, sizeof(op_code), 0);
         log_info(logger, "Handshake enviado al Kernel Memory.");
+
+        op_code op_tamanio = TAMANIO_STICK;
+        send(fd_kernel, &op_tamanio, sizeof(op_code), 0);
+
+        // 3. Le mandamos los bytes crudos del int
+        send(fd_kernel, &tamanio, sizeof(int), 0);
+        
+        log_info(logger, "Tamaño de %d bytes enviado al Kernel Memory.", tamanio);
     }
 
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");

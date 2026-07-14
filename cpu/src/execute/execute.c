@@ -414,6 +414,8 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
 }
 
 void mov_out(char* registro_origen, bool requiere_traduccion) {
+    log_warning(logger, "DEBUG MMU: DI vale %d | tam_max_segmento vale %d", 
+            pcb_actual->registros.di, tam_max_segmento);
     uint32_t bytes_a_escribir = obtener_tamanio_registro(registro_origen);
     uint32_t valor_a_escribir = leer_valor_registro(registro_origen);
     
