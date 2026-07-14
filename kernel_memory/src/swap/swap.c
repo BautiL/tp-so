@@ -6,6 +6,7 @@
 #include "../procesos/procesos.h"
 #include "swap.h"
 #include "memory_stick/memory_stick.h"
+#include "segmentos/segmentos.h"
 
 // Variable global para el socket del SWAP
 int fd_cliente_swap = -1;
@@ -135,7 +136,8 @@ void mover_segmento_a_swap(t_segmento* segmento) {
     free(datos_segmento); // Liberamos el buffer gigante 
 
     // 3. Liberamos el espacio físico (tu función óptima) y consolidamos
-    marcar_bloque_libre(segmento->sid); 
+    marcar_bloque_libre(segmento->pid, segmento->sid);
+    consolidar_huecos();
     segmento->suspendido = true;
     
     log_info(logger, "Segmento ID %d movido a SWAP (%d bloques asignados)", 

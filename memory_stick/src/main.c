@@ -67,9 +67,8 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             free(datos_a_escribir);
 
             // 2. Le avisamos a la CPU que todo salió bien
-            t_paquete* paquete_rta = crear_paquete(ESCRITURA_OK);
-            enviar_paquete(paquete_rta, socket_cliente);
-            eliminar_paquete(paquete_rta);
+            op_code rta_cpu = ESCRITURA_OK;
+            send(socket_cliente, &rta_cpu, sizeof(op_code), 0);
             break;
         }
 
@@ -104,11 +103,26 @@ int main(int argc, char* argv[]) {
         send(fd_kernel, &mi_id, sizeof(op_code), 0);
         log_info(logger, "Handshake enviado al Kernel Memory.");
 
-        op_code op_tamanio = TAMANIO_STICK;
-        send(fd_kernel, &op_tamanio, sizeof(op_code), 0);
+        char* ip_escucha = config_get_string_value(config, "IP_ESCUCHA");
+        char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
 
-        // 3. Le mandamos los bytes crudos del int
-        send(fd_kernel, &tamanio, sizeof(int), 0);
+        t_paquete* paquete_ms = crear_paquete(TAMANIO_STICK);
+    
+        // 1. Mandamos el tamaño
+        agregar_a_paquete(paquete_ms, &tamanio, sizeof(int));
+
+        // 2. Mandamos la IP (¡Primero el largo, después el texto!)
+        int len_ip = strlen(ip_escucha) + 1;
+        agregar_a_paquete(paquete_ms, &len_ip, sizeof(int));
+        agregar_a_paquete(paquete_ms, ip_escucha, len_ip);
+
+        // 3. Mandamos el Puerto (¡Primero el largo, después el texto!)
+        int len_puerto = strlen(puerto_escucha) + 1;
+        agregar_a_paquete(paquete_ms, &len_puerto, sizeof(int));
+        agregar_a_paquete(paquete_ms, puerto_escucha, len_puerto);
+        
+        enviar_paquete(paquete_ms, fd_kernel);
+        eliminar_paquete(paquete_ms);
         
         log_info(logger, "Tamaño de %d bytes enviado al Kernel Memory.", tamanio);
     }

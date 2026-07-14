@@ -237,6 +237,30 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
     eliminar_paquete(a_enviar);
 }
 
+void consolidar_huecos() {
+    bool hubo_cambios = true;
+    
+    while(hubo_cambios) {
+        hubo_cambios = false;
+        
+        for(int i = 0; i < list_size(memoria->bloques_memoria) - 1; i++) {
+            t_bloque_memoria* actual = list_get(memoria->bloques_memoria, i);
+            t_bloque_memoria* siguiente = list_get(memoria->bloques_memoria, i + 1);
+
+            // Si hay dos huecos libres consecutivos... ¡FUSIÓN!
+            if(actual->libre && siguiente->libre) {
+                actual->tamanio += siguiente->tamanio;
+                list_remove(memoria->bloques_memoria, i + 1);
+                free(siguiente); // Limpiamos el nodo que sobra
+                
+                hubo_cambios = true;
+                log_info(logger, "Consolidación: Nuevo hueco en Base %d, Tamaño %d", actual->base, actual->tamanio);
+                break; // Rompemos el for y volvemos a evaluar el while
+            }
+        }
+    }
+}
+
 void eliminar_segmento(uint32_t pid, uint32_t sid){
     t_proceso* proceso = buscar_proceso(pid);
     if (proceso == NULL)
@@ -244,8 +268,13 @@ void eliminar_segmento(uint32_t pid, uint32_t sid){
 
     char* key = string_itoa(sid);
 
-    marcar_bloque_libre(sid);
+    marcar_bloque_libre(pid, sid);
+    
+    // ¡LA LLAMAMOS ACÁ! Ni bien se marca libre, nos fijamos si se puede fusionar
+    consolidar_huecos(); 
+    
     dictionary_remove(proceso->contexto->tabla_segmentos, key);
     
     free(key);
 }
+

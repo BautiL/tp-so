@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <commons/log.h>
 #include <commons/config.h>
+#include <commons/collections/list.h>
 #include <utils/utils.h>
 #include "fetch/fetch.h"
 #include "check_interrupt/check.h"
@@ -63,6 +64,10 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
     if (fd_memory_stick != -1) {
         log_info(logger, "Conectado a Memory Stick (FD: %d)", fd_memory_stick);
         send(fd_memory_stick, &cpu_id, sizeof(op_code), 0);
+        op_code rta_hs = recibir_operacion(fd_memory_stick);
+        if (rta_hs != HANDSHAKE_OK) {
+            log_warning(logger, "El Memory Stick no respondió el handshake correctamente.");
+        }
     }
 }
 
@@ -128,6 +133,7 @@ t_pcb* deserializar_pcb(t_buffer* buffer) {
 
 int main(int argc, char* argv[]) {
     saludar("cpu");
+    lista_sticks = list_create();
     config_name = argv[1];
     int id = atoi(argv[2]);
     // Asegurate de que logger sea global si lo usás en fetch.c

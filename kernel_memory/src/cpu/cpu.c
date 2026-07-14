@@ -142,26 +142,35 @@ void actualizar_contexto(int socket_cpu, t_buffer* buffer){
     send(socket_cpu, &respuesta, sizeof(op_code), 0);
 }
 
-void enviar_info_ms(int socket_cpu, uint32_t direccion_fisica){
+void enviar_info_ms(int socket_cpu, uint32_t direccion_fisica) {
     t_info_stick* ms = obtener_ms_por_direccion(direccion_fisica);
     
-    if(ms != NULL){
+    if(ms != NULL) {
         t_paquete* paquete = crear_paquete(RESPUESTA_STICK_INFO);
-        //falta el ip y el puerto. lo tengo que guardar cuando se conecta un ms nuevo
-        agregar_a_paquete(paquete, &ms->base ,sizeof(uint32_t));
-        agregar_a_paquete(paquete, &ms->limite ,sizeof(uint32_t));
-        agregar_a_paquete(paquete, &ms->tamanio ,sizeof(uint32_t));
+        
+        // 1. IP
+        int len_ip = strlen(ms->ip) + 1;
+        agregar_a_paquete(paquete, &len_ip, sizeof(int));
+        agregar_a_paquete(paquete, ms->ip, len_ip);
+
+        // 2. Puerto
+        int len_puerto = strlen(ms->puerto) + 1;
+        agregar_a_paquete(paquete, &len_puerto, sizeof(int));
+        agregar_a_paquete(paquete, ms->puerto, len_puerto);
+
+        // 3. El resto de las variables matemáticas
+        agregar_a_paquete(paquete, &ms->base, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &ms->limite, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &ms->tamanio, sizeof(uint32_t));
         
         enviar_paquete(paquete, socket_cpu);
         eliminar_paquete(paquete);
     } 
-    //este opcode no existe pero vi un comentario en cpu que tenia que devolver esto
-    /*
     else {
-        int respuesta = ERROR_DIRECCION_INVALIDA;
-        send(socket_cpu, &respuesta, sizeof(op_code));
+        // Descomentá esta protección vital para que la CPU no se cuelgue si falla
+        int respuesta = ERROR_DIRECCION_INVALIDA; // Asegurate de que esté en tu enum
+        send(socket_cpu, &respuesta, sizeof(op_code), 0);
     }
-    */
 }
 
 void atender_cpu(int socket_cpu){

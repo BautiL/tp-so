@@ -102,6 +102,6 @@ extern t_swap* swap;
 void inicializar_estructuras_memoria(t_config* archivo_config);
 void destruir_estructuras_memoria();
 void fusionar_bloques_libres(int indice);
-void marcar_bloque_libre(uint32_t sid);
+void marcar_bloque_libre(uint32_t pid, uint32_t sid);
 
 #endif

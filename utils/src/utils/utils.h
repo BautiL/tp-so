@@ -83,7 +83,8 @@ typedef enum {
     TAMANIO_STICK=49,
 
     CREACION_OK=50,
-    CREACION_NO=51
+    CREACION_NO=51,
+    ERROR_DIRECCION_INVALIDA=52
 } op_code;
 
 typedef enum{
@@ -127,7 +128,9 @@ typedef struct {
     int socket_fd;       // El FD específico para mandarle mensajes a ESTE stick
     uint32_t base;       // Dirección física donde arranca (Ej: 0)
     uint32_t limite;     // Dirección física donde termina (Ej: 64)
-    uint32_t tamanio;    // Capacidad total del stick
+    uint32_t tamanio;
+    char* ip;
+    char* puerto;
 } t_info_stick;
 
 /**

@@ -88,6 +88,7 @@ void decode(char* instruccion) {
         log_error(logger, "Comando desconocido o string corrupto: [%s]", instruccion_separada[0]);
         desalojo_por_error = true;
     }
+    string_array_destroy(instruccion_separada);
 }
 
 char** preparar_instruccion(char* instruccion) {

@@ -166,9 +166,13 @@ t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
         int nuevo_fd = crear_conexion(ip_nuevo_stick, puerto_nuevo_stick);
         
         if (nuevo_fd != -1) {
-            // Opcional: Mandarle un Handshake_CPU al nuevo stick
+            /* Opcional: Mandarle un Handshake_CPU al nuevo stick
             op_code id = HANDSHAKE_CPU;
             send(nuevo_fd, &id, sizeof(op_code), 0);
+            op_code rta_hs = recibir_operacion(fd_memory_stick);
+            if (rta_hs != HANDSHAKE_OK) {
+                log_warning(logger, "El Memory Stick no respondió el handshake correctamente.");
+            }*/
 
             // 4. Lo registramos en nuestra lista global para no tener que volver a preguntar
             t_info_stick* nuevo_stick = malloc(sizeof(t_info_stick));
@@ -246,9 +250,11 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
         log_info(logger, "Fragmento: Pidiendo %d bytes a la dir %d (Stick ID: %d)", 
                  bytes_a_pedir_ahora, dir_actual, stick_actual->id);
 
+        uint32_t offset_local = dir_actual - stick_actual->base;
+
         // 3. OPERATORIA DE RED
         t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
-        agregar_a_paquete(paquete, &dir_actual, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_pedir_ahora, sizeof(uint32_t));
         
         enviar_paquete(paquete, stick_actual->socket_fd); 
@@ -335,9 +341,11 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
         memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
 
+        uint32_t offset_local = dir_actual - stick_actual->base;
+
         // 4. OPERATORIA DE RED: Armamos el paquete y lo mandamos a este stick
         t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
-        agregar_a_paquete(paquete, &dir_actual, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
         agregar_a_paquete(paquete, fragmento_a_enviar, bytes_a_enviar_ahora); // Adjuntamos los datos
         
@@ -349,7 +357,18 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         op_code rta = recibir_operacion(stick_actual->socket_fd);
         if (rta != ESCRITURA_OK) {
             log_error(logger, "Fallo al confirmar escritura en Memory Stick ID %d", stick_actual->id);
-            break;
+            log_warning(logger, "Respuesta: %d.", rta);
+            
+            // -- MANEJO DE ERROR FATAL (Replicado) --
+            actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
+            
+            t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO);
+            agregar_a_paquete(paquete_error, &(pcb_actual->pid), sizeof(uint32_t));
+            enviar_paquete(paquete_error, fd_kernel_scheduler);
+            eliminar_paquete(paquete_error);
+            
+            desalojo_por_error = true;
+            return;
         }
 
         // 6. Actualizamos variables para la siguiente vuelta
@@ -549,7 +568,7 @@ void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free)
 
     // [Datos_necesarios] -> Siempre conviene mandar el PID primero
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &sleep_mem_free, sizeof(int));
+    agregar_a_paquete(paquete, &entero_a_enviar, sizeof(int));
 
     // 4. Enviamos al Kernel Scheduler y limpiamos
     enviar_paquete(paquete, fd_kernel_scheduler);

@@ -100,17 +100,23 @@ void fusionar_bloques_libres(int indice) {
     }
 }
 
-void marcar_bloque_libre(uint32_t sid) {
+void marcar_bloque_libre(uint32_t pid, uint32_t sid) {
+    bool encontrado = false;
     for (int i = 0; i < list_size(memoria->bloques_memoria); i++) {
         t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
-
-        if (bloque->sid == sid) {
+        
+        // Buscamos el bloque exacto de ese proceso
+        if (bloque->pid == pid && bloque->sid == sid && !bloque->libre) {
             bloque->libre = true;
-            bloque->pid = -1; 
+            bloque->pid = -1;
             bloque->sid = -1;
-
-            fusionar_bloques_libres(i);
-            return;
+            encontrado = true;
+            log_info(logger, "Bloque liberado: Base %d, Tamaño %d", bloque->base, bloque->tamanio);
+            break;
         }
+    }
+    
+    if (!encontrado) {
+        log_warning(logger, "No se encontró el bloque para el PID %d y SID %d", pid, sid);
     }
 }

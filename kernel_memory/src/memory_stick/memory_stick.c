@@ -5,14 +5,21 @@
 #include "../logger/logger.h"
 
 void recibir_tamanio(int socket_memory_stick){
+    t_buffer* buffer = recibir_buffer(socket_memory_stick);
+
     int tamanio;
-    recv(socket_memory_stick, &tamanio, sizeof(int), MSG_WAITALL);
+    extraer_de_buffer(buffer, &tamanio, sizeof(int));
+    char* ip_ms = extraer_string_de_buffer(buffer);
+    char* puerto_ms = extraer_string_de_buffer(buffer);
+    eliminar_buffer(buffer);
 
     t_info_stick* memory_stick = malloc(sizeof(t_info_stick));
     memory_stick->socket_fd = socket_memory_stick;
     memory_stick->base = memoria->tamanio_total;
     memory_stick->limite = memoria->tamanio_total + tamanio;
     memory_stick->tamanio = tamanio;
+    memory_stick->ip = ip_ms;         // Guardamos la IP
+    memory_stick->puerto = puerto_ms;
 
     //fusiono con el ultimo bloque si hay
     t_bloque_memoria* ultimo_bloque = list_get(memoria->bloques_memoria, list_size(memoria->bloques_memoria) - 1);
@@ -77,7 +84,7 @@ t_info_stick* obtener_ms_por_direccion(int direccion_actual){
     for(int i = 0; i < list_size(memoria->memory_sticks); i++){
         t_info_stick* ms = list_get(memoria->memory_sticks, i);
 
-        if(ms->base < direccion_actual && ms->limite > direccion_actual){
+        if(ms->base <= direccion_actual && ms->limite > direccion_actual){
             return ms;
         }
     }

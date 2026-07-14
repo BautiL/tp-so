@@ -175,7 +175,7 @@ void finalizar_proceso(uint32_t pid){
     list_destroy_and_destroy_elements(proceso->instrucciones, free);
 
     // Liberamos el path que habíamos guardado al crear el proceso
-    free(proceso->path_codigo);
+    //free(proceso->path_codigo);
 
     // 3. Remover del diccionario de forma segura (sin fugas de itoa)
     char* pid_str = string_itoa(pid);
