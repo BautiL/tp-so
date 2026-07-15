@@ -33,10 +33,11 @@ typedef struct {
     tipo_io         tipo_de_io;//agregar al momento de la syscall de cpu, a la par de los atributos (Ejemplo, si cpu agrega milisegundos, tipo_io debe ser SLEEP)
     t_estado_block  estado_de_bloqueo;
     int             tiempo_suspendido;
+    int             ciclo_bloqueo;
     int             socket_io_asignada; 
     estado_proceso  estado;
-    bool suspension_cancelada;
-    bool esperando_memoria;
+    bool            suspension_cancelada;
+    bool            esperando_memoria;
 } t_pcb;
 
 #endif

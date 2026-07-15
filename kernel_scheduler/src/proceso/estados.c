@@ -295,9 +295,17 @@ void mover_exec_a_ready(t_pcb* proceso) {
     sem_post(&procesosEnReady);
 }
 
+typedef struct {
+    t_pcb* pcb;
+    int ciclo;
+} t_args_temporizador;
+
 static void* temporizador_suspension(void* arg)
 {
-    t_pcb* pcb = (t_pcb*)arg;
+    t_args_temporizador* args = (t_args_temporizador*)arg;
+    t_pcb* pcb = args->pcb;
+    int mi_ciclo = args->ciclo;
+    free(args);
 
     usleep(timeout * 1000);
 
@@ -305,7 +313,7 @@ static void* temporizador_suspension(void* arg)
 
     pthread_mutex_lock(&mutex_block);
 
-    if(pcb->estado == BLOCK && !pcb->suspension_cancelada)
+    if(pcb->estado == BLOCK && !pcb->suspension_cancelada && pcb->ciclo_bloqueo == mi_ciclo)
     {
         pcb->estado = SUSP_BLOCK;
 
@@ -326,23 +334,29 @@ static void* temporizador_suspension(void* arg)
 }
 
 
-void iniciar_timer_suspension(t_pcb* pcb)
+void iniciar_timer_suspension(t_pcb* pcb, int ciclo)
 {
     if(pcb == NULL)
     {
         return;
     }
 
+    t_args_temporizador* args = malloc(sizeof(t_args_temporizador));
+    args->pcb = pcb;
+    args->ciclo = ciclo;
+
     pthread_t hilo;
-    pthread_create(&hilo,NULL,temporizador_suspension,pcb);
+    pthread_create(&hilo,NULL,temporizador_suspension,args);
     pthread_detach(hilo);
 }
 
 void mover_exec_a_block(t_pcb* proceso) {
-    proceso -> suspension_cancelada = false;
+    proceso->suspension_cancelada = false;
+    proceso->ciclo_bloqueo++;
+    int mi_ciclo = proceso->ciclo_bloqueo;
     mover_proceso(proceso, estado_exec, estado_block);
     
-    iniciar_timer_suspension(proceso);
+    iniciar_timer_suspension(proceso, mi_ciclo);
 
     // Postear el semáforo correcto según el motivo de bloqueo
     if (proceso->estado_de_bloqueo == BLOCK_ESPERANDO_IO) {

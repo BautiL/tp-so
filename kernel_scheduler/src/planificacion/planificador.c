@@ -41,6 +41,7 @@ t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->tipo_de_io = IO_NINGUNA;
     pcb->estado_de_bloqueo = NO_BLOCK;
     pcb->tiempo_suspendido = 0;
+    pcb->ciclo_bloqueo = 0;
     pcb->estado = NEW;
     pcb->suspension_cancelada = false;
     pcb->esperando_memoria = false;
