@@ -254,19 +254,29 @@ void* escuchar_kernel_memory(void* arg){
                 break;
             }
             case DESUSPENSION_OK:{
-                t_pcb* pcb = buscar_pcb_por_pid(pid_en_desuspension, estado_suspend_ready);
+            // 1. VITAL: Consumimos el paquete para que el socket no quede con basura
+            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory); // Ajustá a tu variable de socket
+            uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
+            eliminar_buffer(buffer);
 
+            // 2. Tu lógica original intacta
+            t_pcb* pcb = buscar_pcb_por_pid(pid_en_desuspension, estado_suspend_ready);
+
+            if(pcb != NULL){
                 mover_suspend_ready_a_ready(pcb);
-
-                pthread_mutex_lock(&mutex_desuspension);
-                desuspension_en_curso = false;
-                pid_en_desuspension = -1;
-                pthread_mutex_unlock(&mutex_desuspension);
-
-                sem_post(&sem_memoria_disponible);
-                
-                break;
+                log_info(logger, "PID %d desuspendido con éxito y movido a READY", pcb->pid);
             }
+
+            pthread_mutex_lock(&mutex_desuspension);
+            desuspension_en_curso = false;
+            pid_en_desuspension = -1;
+            pthread_mutex_unlock(&mutex_desuspension);
+
+            // 3. Tu semáforo indispensable
+            sem_post(&sem_memoria_disponible);
+            
+            break;
+        }
             case DESUSPENSION_NO:{
                 //No desuspende el proceso actual ni tampoco 
                 //activa el mediano plazo, hasta que no vuelva 
@@ -396,7 +406,26 @@ void* escuchar_kernel_memory(void* arg){
 
                 mover_exec_a_exit(pcb);
                 break;
-        }               
+        }             
+        case ESCRITURA_OK: {
+            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory); // Ajustá al nombre de tu variable
+            uint32_t pid = extraer_uint32_del_buffer(buffer);
+            eliminar_buffer(buffer);
+
+            // Buscás el PCB en tus listas
+            t_pcb* pcb = buscar_pcb_block_por_pid(pid); // O la función que uses para buscar
+            
+            if(pcb != NULL) {
+                log_info(logger, "Memoria confirmó STDIN. Despertando PID: %d", pid);
+                // Lo movemos a READY o SUSP_READY según dónde esté
+                if (pcb->estado_de_bloqueo == BLOCK_ESPERANDO_IO) { // o simplemente if(pcb->estado == BLOCK)
+                    mover_block_a_ready(pcb);
+                } else {
+                    mover_suspend_block_a_suspend_ready(pcb);
+                }
+            }
+            break;
+        }  
             default:
                 log_warning(logger,"Operacion desconocida de Memory");
                 break;
@@ -751,8 +780,8 @@ static void handle_syscall(int socket_cliente){
         int cantidadBytes;
         uint32_t direccion;
 
-        extraer_de_buffer(buffer,&cantidadBytes,sizeof(int));
         extraer_de_buffer(buffer,&direccion,sizeof(uint32_t));
+        extraer_de_buffer(buffer,&cantidadBytes,sizeof(int));
 
         pcb->cantidad_de_Bytes = cantidadBytes;
         pcb->registro_direccion_fisica = direccion;

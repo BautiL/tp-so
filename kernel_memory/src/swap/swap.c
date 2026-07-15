@@ -64,11 +64,13 @@ void enviar_bloque_swap(uint32_t numero_bloque, void* datos) {
     enviar_paquete(paquete, fd_cliente_swap);
     eliminar_paquete(paquete);
 
-    // Esperamos la confirmación síncrona
-    op_code codigo;
-    recv(fd_cliente_swap, &codigo, sizeof(op_code), MSG_WAITALL);
+    // VITAL: Consumimos el paquete entero para no dejar basura
+    op_code codigo = recibir_operacion(fd_cliente_swap);
     
-    if (codigo != ESCRITURA_SWAP_OK) {
+    if (codigo == ESCRITURA_SWAP_OK) {
+        t_buffer* buffer_vacio = recibir_buffer(fd_cliente_swap);
+        eliminar_buffer(buffer_vacio); // Limpiamos el '0' del socket
+    } else {
         log_error(logger, "Error al escribir el bloque %d en SWAP", numero_bloque);
     }
 }

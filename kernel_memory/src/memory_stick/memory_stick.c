@@ -47,21 +47,25 @@ void recibir_bytes_lectura(int socket_ms) {
     t_buffer* buffer = recibir_buffer(socket_ms);
 
     uint32_t pid = extraer_uint32_del_buffer(buffer);
-    uint32_t desplazamiento_buffer = extraer_uint32_del_buffer(buffer);
     uint32_t cantidad = extraer_uint32_del_buffer(buffer);
 
-    t_lectura_pendiente* lectura = dictionary_get(memoria->lecturas_pendientes, string_itoa(pid));
+    char* pid_str = string_itoa(pid);
+    t_lectura_pendiente* lectura = dictionary_get(memoria->lecturas_pendientes, pid_str);
+    free(pid_str);
 
-    pthread_mutex_lock(&lectura->mutex);
-
-    memcpy((char*)lectura->buffer + desplazamiento_buffer, (char*)buffer->stream + buffer->offset, cantidad);
-
-    lectura->bytes_recibidos += cantidad;
-
-    if(lectura->bytes_recibidos == lectura->bytes_totales)
+    if (lectura != NULL) {
+        pthread_mutex_lock(&lectura->mutex);
+        
+        // Extraemos todo el payload directamente al buffer
+        extraer_de_buffer(buffer, lectura->buffer, cantidad);
+        
+        // ¡Destrabamos el semáforo!
         sem_post(&lectura->sem_fin);
-
-    pthread_mutex_unlock(&lectura->mutex);
+        
+        pthread_mutex_unlock(&lectura->mutex);
+    } else {
+        log_error(logger, "Fallo de sincronización: Se recibió lectura de un PID (%d) que no existe.", pid);
+    }
 
     eliminar_buffer(buffer);
 }
@@ -91,41 +95,65 @@ t_info_stick* obtener_ms_por_direccion(int direccion_actual){
     return NULL;
 }
 
-void* pedir_datos_a_memory_stick(uint32_t pid, int direccion_fisica, uint32_t tamanio) {
-    // 1. Buscamos a qué stick pedirle los datos
-    t_info_stick* ms = obtener_ms_por_direccion(direccion_fisica);
-    if(ms == NULL) {
-        log_error(logger, "No hay Memory Stick que contenga la dirección física %d", direccion_fisica);
-        return NULL;
+void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t total_bytes) {
+    void* datos_finales = malloc(total_bytes);
+    uint32_t bytes_restantes = total_bytes;
+    uint32_t dir_actual = dir_fisica_inicial;
+    uint32_t bytes_ya_leidos = 0;
+
+    while(bytes_restantes > 0) {
+        // 1. Buscamos qué stick tiene esta porción
+        t_info_stick* ms = obtener_ms_por_direccion(dir_actual);
+        if(ms == NULL) {
+            log_error(logger, "Falla física al leer: La dirección %d no existe.", dir_actual);
+            free(datos_finales);
+            return NULL;
+        }
+
+        // 2. Calculamos cuánto podemos leer de ESTE stick en particular
+        // VITAL: Calculamos el offset local para que el Stick lea desde su posición 0, no la global
+        uint32_t offset_local = dir_actual - ms->base; 
+        uint32_t espacio_libre_en_stick = ms->limite - dir_actual;
+        
+        uint32_t bytes_a_leer_ahora = (bytes_restantes < espacio_libre_en_stick) ? bytes_restantes : espacio_libre_en_stick;
+
+        // 3. Preparamos el semáforo y la estructura asíncrona
+        t_lectura_pendiente* lectura = malloc(sizeof(t_lectura_pendiente));
+        lectura->buffer = malloc(bytes_a_leer_ahora);
+        pthread_mutex_init(&lectura->mutex, NULL);
+        sem_init(&lectura->sem_fin, 0, 0);
+
+        char* pid_str = string_itoa(pid);
+        dictionary_put(memoria->lecturas_pendientes, pid_str, lectura);
+
+        // 4. Armamos el paquete y se lo mandamos (¡Usando offset_local!)
+        t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
+        agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t)); // <-- Esto evita el SegFault en MS
+        agregar_a_paquete(paquete, &bytes_a_leer_ahora, sizeof(uint32_t));
+        enviar_paquete(paquete, ms->socket_fd);
+        eliminar_paquete(paquete);
+
+        // 5. Esperamos que ESTE stick conteste
+        sem_wait(&lectura->sem_fin);
+
+        // 6. Pegamos este pedacito en el buffer gigante final
+        memcpy((char*)datos_finales + bytes_ya_leidos, lectura->buffer, bytes_a_leer_ahora);
+
+        // 7. Limpiamos la lectura pendiente
+        dictionary_remove(memoria->lecturas_pendientes, pid_str);
+        free(pid_str);
+        free(lectura->buffer);
+        pthread_mutex_destroy(&lectura->mutex);
+        sem_destroy(&lectura->sem_fin);
+        free(lectura);
+
+        // 8. Avanzamos los punteros para la próxima vuelta del while
+        bytes_restantes -= bytes_a_leer_ahora;
+        dir_actual += bytes_a_leer_ahora;
+        bytes_ya_leidos += bytes_a_leer_ahora;
     }
 
-    // 2. Preparamos tu estructura de lectura asíncrona
-    t_lectura_pendiente* lectura = malloc(sizeof(t_lectura_pendiente));
-    lectura->buffer = malloc(tamanio);
-    lectura->bytes_recibidos = 0;
-    lectura->bytes_totales = tamanio;
-    pthread_mutex_init(&lectura->mutex, NULL);
-    sem_init(&lectura->sem_fin, 0, 0);
-
-    // Registramos la lectura en tu diccionario global usando el PID
-    dictionary_put(memoria->lecturas_pendientes, string_itoa(pid), lectura);
-
-    // 3. Enviamos el pedido al Memory Stick
-    t_paquete* paquete = crear_paquete(LECTURA_MEMORIA); // O el opcode que uses
-    agregar_a_paquete(paquete, &direccion_fisica, sizeof(int));
-    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
-    enviar_paquete(paquete, ms->socket_fd); // Acá usamos el socket que encontramos
-    eliminar_paquete(paquete);
-
-    // 4. Frenamos ESTE hilo hasta que tu hilo atender_memory_stick haga el sem_post
-    sem_wait(&lectura->sem_fin);
-
-    // 5. Limpiamos y devolvemos los datos
-    void* datos_finales = malloc(tamanio);
-    memcpy(datos_finales, lectura->buffer, tamanio);
-    
-    // Acá liberás las estructuras temporales de la lectura...
-    
     return datos_finales;
 }
 
@@ -133,7 +161,7 @@ void escribir_datos_en_memory_stick(int direccion_fisica, void* datos, uint32_t 
     t_info_stick* ms = obtener_ms_por_direccion(direccion_fisica);
     if(ms == NULL) {
         log_error(logger, "No hay Memory Stick que contenga la dirección física %d", direccion_fisica);
-        return NULL;
+        return;
     }
 
     t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
@@ -167,8 +195,6 @@ void atender_memory_stick(int socket_memory_stick){
             //organizar opcode en el utils
             case TAMANIO_STICK:
                 recibir_tamanio(socket_memory_stick);
-                int respuesta = MEMORIA_DISPONIBLE;
-                send(memoria->fd_scheduler, &respuesta, sizeof(op_code), 0);
                 break;
 
             case LECTURA_OK:

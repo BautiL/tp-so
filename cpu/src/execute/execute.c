@@ -643,7 +643,7 @@ void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_sysc
 
     // [Datos_necesarios] -> Siempre conviene mandar el PID primero
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &dir_logica, sizeof(uint32_t));
     agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
 
     // 3. Enviamos

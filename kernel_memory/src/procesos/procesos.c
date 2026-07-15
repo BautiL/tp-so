@@ -197,12 +197,21 @@ void suspender_proceso(uint32_t pid){
 
     t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
 
-    for (int i = 0; list_size(claves) != NULL; i++){
+    // Condición clásica: i < tamaño de la lista
+    for (int i = 0; i < list_size(claves); i++){
         char *key = list_get(claves, i);
         t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
 
+        log_info(logger, "DEBUG: A punto de mandar a SWAP el segmento %d...", segmento->sid);
         mover_segmento_a_swap(segmento);
+        log_info(logger, "DEBUG: SWAP confirmó el guardado del segmento %d!", segmento->sid);
+       
+        marcar_bloque_libre(pid, segmento->sid);
+        consolidar_huecos();
     }
+
+    // Limpiamos la lista auxiliar que nos creó dictionary_keys
+    list_destroy(claves); 
 
     proceso->suspendido = true;   
 }
@@ -264,6 +273,11 @@ void des_suspender_proceso(uint32_t pid) {
 
             // Traemos los datos físicos desde el archivo SWAP a los Memory Sticks
             restaurar_segmento_desde_swap(segmento);
+
+            t_paquete* p_ok = crear_paquete(DESUSPENSION_OK);
+            agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
+            enviar_paquete(p_ok, memoria->fd_scheduler); // o tu variable de socket
+            eliminar_paquete(p_ok);
         }
     }
     

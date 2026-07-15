@@ -31,15 +31,16 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
     switch(pcb->tipo_de_io){
         case IO_STDIN: {
             int cantidadDeBytes;
-            extraer_de_buffer(buffer,&cantidadDeBytes,sizeof(int));
+            extraer_de_buffer(buffer, &cantidadDeBytes, sizeof(int));
 
-            char* bytes =malloc(cantidadDeBytes);
-            extraer_de_buffer(buffer,bytes,cantidadDeBytes);
+            char* bytes = malloc(cantidadDeBytes);
+            extraer_de_buffer(buffer, bytes, cantidadDeBytes);
 
             t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
-            agregar_a_paquete(paquete,&(pcb->registro_direccion_fisica),sizeof(uint32_t));
+            agregar_a_paquete(paquete, &(pcb->pid), sizeof(int)); // ¡FALTABA EL PID!
+            agregar_a_paquete(paquete, &(pcb->registro_direccion_fisica), sizeof(uint32_t)); // (Que ahora guarda la Lógica gracias al Paso 2)
             agregar_a_paquete(paquete, &cantidadDeBytes, sizeof(int));
-            agregar_a_paquete(paquete, bytes,cantidadDeBytes);
+            agregar_a_paquete(paquete, bytes, cantidadDeBytes);
             
             enviar_paquete(paquete, fd_cliente_kernel_Memory);
             
