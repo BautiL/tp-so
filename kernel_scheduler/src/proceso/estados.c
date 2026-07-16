@@ -9,6 +9,7 @@ t_estado *estado_exec = NULL;
 t_estado *estado_block = NULL;
 t_estado *estado_exit = NULL;
 t_estado* estado_suspend_ready = NULL;
+t_estado* estado_suspend_block = NULL;
 
 pthread_mutex_t mutex_new = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
@@ -175,6 +176,7 @@ void inicializar_Estados_y_Semaforos(void) {
     estado_block = crear_estado(BLOCK);
     estado_exit = crear_estado(EEXIT);
     estado_suspend_ready = crear_estado(SUSP_READY);
+    estado_suspend_block = crear_estado(SUSP_BLOCK);
     sem_init(&procesosBlockeadosPorIO_Sleep, 0, 0);
     sem_init(&procesosBlockeadosPorIO_Stdin, 0, 0);
     sem_init(&procesosBlockeadosPorIO_Stdout, 0, 0);
@@ -314,13 +316,21 @@ static void* temporizador_suspension(void* arg)
 
     pthread_mutex_lock(&mutex_block);
 
+    // Si sigue bloqueado en el mismo ciclo y no fue cancelado...
     if(pcb->estado == BLOCK && !pcb->suspension_cancelada && pcb->ciclo_bloqueo == mi_ciclo)
     {
-        pcb->estado = SUSP_BLOCK;
-
-        pcb->tiempo_suspendido =__sync_fetch_and_add(&contador_global_tiempo_suspendido,1);
-
-        suspender = true;
+        // ========================================================
+        // ¡EL ESCUDO ANTI-SUSPENSIÓN!
+        // Protegemos las direcciones físicas de STDIN y STDOUT
+        // ========================================================
+        if (pcb->tipo_de_io == IO_STDIN || pcb->tipo_de_io == IO_STDOUT) {
+            log_warning(logger, "## (%d) Suspensión abortada: Protegiendo dir física pendiente de IO.", pcb->pid);
+        } else {
+            // Si es SLEEP o MUTEX, lo suspendemos sin miedo
+            pcb->estado = SUSP_BLOCK;
+            pcb->tiempo_suspendido = __sync_fetch_and_add(&contador_global_tiempo_suspendido,1);
+            suspender = true;
+        }
     }
 
     pthread_mutex_unlock(&mutex_block);

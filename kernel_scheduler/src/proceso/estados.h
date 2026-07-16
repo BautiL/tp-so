@@ -30,6 +30,7 @@ extern t_estado *estado_exec;
 extern t_estado *estado_block;
 extern t_estado *estado_exit;
 extern t_estado* estado_suspend_ready;
+extern t_estado* estado_suspend_block;
 
 extern pthread_mutex_t mutex_new;
 extern pthread_mutex_t mutex_ready;

@@ -20,6 +20,7 @@ extern char** queues_algorithms;
 extern int cantidad_colas;
 extern bool queue_preemption;
 extern int timeout;
+extern int io_memoria_en_curso;
 
 //FLAGS GLOBALES
 extern bool bsod_activado;

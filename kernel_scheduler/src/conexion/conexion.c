@@ -116,6 +116,11 @@ void intentar_compactar()
         return;
     }
 
+    if(io_memoria_en_curso > 0) {
+        pthread_mutex_unlock(&mutex_compactacion);
+        return;
+    }
+
     if(!todas_cpus_libres())
     {
         log_info(logger,"SALE 3");
@@ -216,32 +221,42 @@ void* escuchar_kernel_memory(void* arg){
                 break;
             }
             case LECTURA_OK: {
-            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
-            
-            int pid;
-            int cantidad_bytes;
-            extraer_de_buffer(buffer, &pid, sizeof(int));
-            extraer_de_buffer(buffer, &cantidad_bytes, sizeof(int));
-            
-            void* texto = malloc(cantidad_bytes);
-            extraer_de_buffer(buffer, texto, cantidad_bytes);
-            eliminar_buffer(buffer);
-
-            t_pcb* pcb = buscar_pcb_block_por_pid(pid);
-            if(pcb != NULL) {
-                t_paquete* paquete = crear_paquete(EJECUTAR_IO);
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 
-                // Formato exacto que espera la Interfaz IO
-                agregar_a_paquete(paquete, &pid, sizeof(int));
-                agregar_a_paquete(paquete, &cantidad_bytes, sizeof(int));
-                agregar_a_paquete(paquete, texto, cantidad_bytes);
+                int pid;
+                int cantidad_bytes;
+                extraer_de_buffer(buffer, &pid, sizeof(int));
+                extraer_de_buffer(buffer, &cantidad_bytes, sizeof(int));
+                
+                void* texto = malloc(cantidad_bytes);
+                extraer_de_buffer(buffer, texto, cantidad_bytes);
+                eliminar_buffer(buffer);
 
-                enviar_paquete(paquete, pcb->socket_io_asignada);
-                eliminar_paquete(paquete);
+                // 1. Buscamos en la cola de bloqueados normal
+                t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+                
+                // 2. Si no está, lo buscamos en suspendidos-bloqueados
+                if (pcb == NULL) {
+                    // Asegurate de usar el nombre real de tu función/estado
+                    pcb = buscar_pcb_por_pid(pid, estado_suspend_block); 
+                }
+
+                if(pcb != NULL) {
+                    t_paquete* paquete = crear_paquete(EJECUTAR_IO);
+                    
+                    agregar_a_paquete(paquete, &pid, sizeof(int));
+                    agregar_a_paquete(paquete, &cantidad_bytes, sizeof(int));
+                    agregar_a_paquete(paquete, texto, cantidad_bytes);
+
+                    enviar_paquete(paquete, pcb->socket_io_asignada);
+                    eliminar_paquete(paquete);
+                } else {
+                    log_warning(logger, "Recibido LECTURA_OK pero el PID %d no está bloqueado ni suspendido.", pid);
+                }
+                
+                free(texto);
+                break;
             }
-            free(texto);
-            break;
-        }
             case PROCESO_CREADO_OK:{
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 int pid;
@@ -359,6 +374,46 @@ void* escuchar_kernel_memory(void* arg){
                 sem_post(&sem_memoria_disponible);
                 break;
             }
+            case ESCRITURA_OK: {
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                uint32_t pid = extraer_uint32_del_buffer(buffer);
+                eliminar_buffer(buffer);
+
+                t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+                
+                if (pcb != NULL) {
+                    // Opción clásica: Estaba en RAM, pasa a READY
+                    mover_block_a_ready(pcb);
+                    log_info(logger, "Escritura IO finalizada -> PID %d a READY", pid);
+                } else {
+                    pcb = buscar_pcb_por_pid(pid, estado_suspend_block);
+                    if (pcb != NULL) {
+                        // ==========================================
+                        // OPCIÓN B: Pasa a SUSPEND_READY
+                        // ==========================================
+                        mover_suspend_block_a_suspend_ready(pcb);
+                        log_info(logger, "Escritura IO finalizada -> PID %d a SUSPEND_READY (Opción B)", pid);
+                    }
+                }
+                pthread_mutex_lock(&mutex_compactacion);
+                io_memoria_en_curso--;
+                pthread_mutex_unlock(&mutex_compactacion);
+                
+                intentar_compactar(); // Por si había una compactación frenada por esta IO
+                break;
+            }
+
+            case ESCRITURA_NO: {
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                uint32_t pid = extraer_uint32_del_buffer(buffer);
+                eliminar_buffer(buffer);
+                
+                log_error(logger, "Fallo de IO en Memoria. Abortando PID %d", pid);
+                t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+                if(pcb == NULL) pcb = buscar_pcb_por_pid(pid, estado_suspend_block);
+                if(pcb != NULL) mover_exec_a_exit(pcb); // Limpiamos el proceso fallido
+                break;
+            }
             case CREACION_OK:{
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 int pid;
@@ -418,20 +473,7 @@ void* escuchar_kernel_memory(void* arg){
 
                 mover_exec_a_exit(pcb);
                 break;
-        }             
-        case ESCRITURA_OK: {
-            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
-            uint32_t pid = extraer_uint32_del_buffer(buffer);
-            eliminar_buffer(buffer);
-
-            t_pcb* pcb = buscar_pcb_block_por_pid(pid); 
-            
-            if(pcb != NULL) {
-                log_info(logger, "Memoria confirmó STDIN. Despertando PID: %d", pid);
-                finalizar_io_pcb(pcb); // Reutilizamos tu súper función
-            }
-            break;
-        }  
+        }   
             default:
                 log_warning(logger,"Operacion desconocida de Memory");
                 break;
@@ -788,6 +830,10 @@ static void handle_syscall(int socket_cliente){
 
         extraer_de_buffer(buffer,&direccion,sizeof(uint32_t));
         extraer_de_buffer(buffer,&cantidadBytes,sizeof(int));
+
+        pthread_mutex_lock(&mutex_compactacion);
+        io_memoria_en_curso++;
+        pthread_mutex_unlock(&mutex_compactacion);
 
         pcb->cantidad_de_Bytes = cantidadBytes;
         pcb->registro_direccion_fisica = direccion;

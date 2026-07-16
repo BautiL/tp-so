@@ -23,6 +23,12 @@ void fetch() {
 
     // 3. Recibimos el texto crudo
     op_code rta_memoria = recibir_operacion(fd_kernel_memory);
+
+    if (rta_memoria == -1) {
+        log_error(logger, "Error fatal de conexión con Kernel Memory. Abortando...");
+        desalojo_por_error = true; // Esto rompe el while en el main
+        return;
+    }
     
     // Verificamos que sea la respuesta que esperamos
     if (rta_memoria == SOLICITUD_INSTRUCCION) {

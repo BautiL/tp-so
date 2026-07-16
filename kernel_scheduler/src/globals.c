@@ -7,6 +7,7 @@ int timeout = 0;
 bool compactacion_activada = false;
 bool confirmacion_compactacion_enviada = false;
 sem_t sem_fin_compactacion;
+int io_memoria_en_curso = 0;
 
 pthread_mutex_t mutex_compactacion = PTHREAD_MUTEX_INITIALIZER;
 int syscalls_no_bloqueantes_en_curso = 0;
