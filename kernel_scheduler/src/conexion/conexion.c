@@ -835,6 +835,7 @@ static void handle_syscall(int socket_cliente){
         eliminar_paquete(paquete);
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
+        log_info(logger, "##(%d)finalizó su ejecución con motivo de: Finalizacion_Correcta",pid);
         break;
     }
     default:
@@ -896,6 +897,21 @@ void *atender_cliente(void* args){
             }
             case SYSCALL:{
                 handle_syscall(socket_cliente);
+                break;
+            }
+            case DESALOJO_POR_SEG_FAULT:{
+                t_buffer* buffer = recibir_buffer(socket_cliente);
+                int pid;
+                extraer_de_buffer(buffer, &pid, sizeof(int));
+                t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
+                mover_exec_a_exit(pcb);
+                t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
+                agregar_a_paquete(paquete, &pid, sizeof(int));
+                enviar_paquete(paquete, fd_cliente_kernel_Memory);
+                eliminar_paquete(paquete);
+                liberar_cpu(socket_cliente);
+                log_error(logger, "##(%d)finalizó su ejecución con motivo de: SEG_FAULT",pid);
+                eliminar_buffer(buffer);
                 break;
             }
         default:
