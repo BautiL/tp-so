@@ -6,10 +6,12 @@
 t_kernel_memory* memoria;
 t_kernel_memory_config* memoria_config;
 t_swap* swap;
+sem_t sem_escritura_ms;
 
 void inicializar_estructuras_memoria(t_config* archivo_config){
     memoria = malloc(sizeof(t_kernel_memory));
     swap = malloc(sizeof(t_swap));
+    sem_init(&sem_escritura_ms, 0, 0);
 
     memoria->procesos = dictionary_create();
     memoria->bloques_memoria = list_create();

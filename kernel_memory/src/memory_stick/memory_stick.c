@@ -56,11 +56,11 @@ void recibir_bytes_lectura(int socket_ms) {
     if (lectura != NULL) {
         pthread_mutex_lock(&lectura->mutex);
         
-        // Extraemos todo el payload directamente al buffer
-        extraer_de_buffer(buffer, lectura->buffer, cantidad);
+        // Escribimos los bytes exactamente a continuación del último bloque recibido
+        extraer_de_buffer(buffer, (char*)lectura->buffer + lectura->bytes_recibidos, cantidad);
+        lectura->bytes_recibidos += cantidad;
         
-        // ¡Destrabamos el semáforo!
-        sem_post(&lectura->sem_fin);
+        sem_post(&lectura->sem_fin); // Destrabamos el while de pedido_lectura
         
         pthread_mutex_unlock(&lectura->mutex);
     } else {
@@ -120,6 +120,9 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         // 3. Preparamos el semáforo y la estructura asíncrona
         t_lectura_pendiente* lectura = malloc(sizeof(t_lectura_pendiente));
         lectura->buffer = malloc(bytes_a_leer_ahora);
+        lectura->pid = pid;
+        lectura->bytes_totales = bytes_a_leer_ahora;
+        lectura->bytes_recibidos = 0;
         pthread_mutex_init(&lectura->mutex, NULL);
         sem_init(&lectura->sem_fin, 0, 0);
 
@@ -157,20 +160,47 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
     return datos_finales;
 }
 
-void escribir_datos_en_memory_stick(int direccion_fisica, void* datos, uint32_t tamanio) {
-    t_info_stick* ms = obtener_ms_por_direccion(direccion_fisica);
-    if(ms == NULL) {
-        log_error(logger, "No hay Memory Stick que contenga la dirección física %d", direccion_fisica);
-        return;
-    }
+void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escribir, uint32_t total_bytes) {
+    uint32_t bytes_restantes = total_bytes;
+    uint32_t dir_actual = dir_fisica_inicial;
+    uint32_t bytes_ya_enviados = 0;
 
-    t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
-    agregar_a_paquete(paquete, &direccion_fisica, sizeof(int));
-    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
-    agregar_a_paquete(paquete, datos, tamanio);
-    
-    enviar_paquete(paquete, ms->socket_fd);
-    eliminar_paquete(paquete);
+    while (bytes_restantes > 0) {
+        // 1. Buscamos qué stick tiene esta dirección
+        t_info_stick* stick_actual = obtener_ms_por_direccion(dir_actual);
+        if (stick_actual == NULL) {
+            log_error(logger, "Falla física: La dirección %d no existe para escribir.", dir_actual);
+            return;
+        }
+
+        // 2. Calculamos el offset local (VITAL para no escribir fuera de la RAM de este stick en particular)
+        uint32_t offset_local = dir_actual - stick_actual->base;
+        uint32_t espacio_libre_en_stick = stick_actual->tamanio - offset_local;
+        
+        uint32_t bytes_a_enviar_ahora = (bytes_restantes < espacio_libre_en_stick) ? bytes_restantes : espacio_libre_en_stick;
+
+        // 3. Rebanamos los datos
+        void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
+        memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
+
+        // 4. Armamos el paquete usando el OFFSET LOCAL, no la dirección global
+        t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
+        agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
+        agregar_a_paquete(paquete, fragmento_a_enviar, bytes_a_enviar_ahora);
+        
+        enviar_paquete(paquete, stick_actual->socket_fd);
+        eliminar_paquete(paquete);
+        free(fragmento_a_enviar);
+
+        // 5. ¡Aprovechamos tu semáforo global para asegurar el envío!
+        sem_wait(&sem_escritura_ms);
+
+        // 6. Avanzamos a la siguiente rebanada
+        bytes_restantes -= bytes_a_enviar_ahora;
+        dir_actual += bytes_a_enviar_ahora;
+        bytes_ya_enviados += bytes_a_enviar_ahora;
+    }
 }
 
 void atender_memory_stick(int socket_memory_stick){
@@ -199,6 +229,10 @@ void atender_memory_stick(int socket_memory_stick){
 
             case LECTURA_OK:
                 recibir_bytes_lectura(socket_memory_stick);
+                break;
+
+            case ESCRITURA_OK:
+                sem_post(&sem_escritura_ms);
                 break;
 
             default:

@@ -102,7 +102,9 @@ void manejar_fin_io(t_pcb *pcb, int socket_cliente,t_buffer* buffer){
 
     procesar_respuesta_io(pcb, buffer);
 
-    finalizar_io_pcb(pcb);
+    if (pcb->tipo_de_io != IO_STDIN) {
+        finalizar_io_pcb(pcb);
+    }
 }
 
 t_io* buscar_io_por_socket(t_list* listaIO, int socket_io){

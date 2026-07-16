@@ -284,6 +284,7 @@ void mover_new_a_ready(t_pcb* proceso) {
 void mover_ready_a_exit(t_pcb* proceso) {
     liberar_mutexes_de_proceso(proceso);
     mover_proceso(proceso, estado_ready, estado_exit);
+    sem_post(&sem_memoria_disponible);
 }
 
 void mover_ready_a_exec(t_pcb* proceso) {
@@ -382,6 +383,7 @@ void mover_exec_a_block(t_pcb* proceso) {
 void mover_exec_a_exit(t_pcb* proceso) {
     liberar_mutexes_de_proceso(proceso);
     mover_proceso(proceso, estado_exec, estado_exit);
+    sem_post(&sem_memoria_disponible);
 }
 
 void mover_block_a_ready(t_pcb* proceso) {
@@ -396,6 +398,7 @@ void mover_block_a_ready(t_pcb* proceso) {
 void mover_block_a_exit(t_pcb* proceso) {
     liberar_mutexes_de_proceso(proceso);
     mover_proceso(proceso, estado_block, estado_exit);
+    sem_post(&sem_memoria_disponible);
 }
 
 void mover_suspend_block_a_suspend_ready(t_pcb* proceso)
@@ -412,6 +415,8 @@ void mover_suspend_block_a_suspend_ready(t_pcb* proceso)
     pthread_mutex_unlock(&mutex_suspend_ready);
 
     sem_post(&procesosEnSuspendReady);
+
+    sem_post(&sem_memoria_disponible);
 
     log_info(logger,"## (%d) Pasa del estado SUSP_BLOCK al estado SUSP_READY",proceso->pid);
 }

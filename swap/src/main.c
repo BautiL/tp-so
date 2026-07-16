@@ -108,9 +108,8 @@ void atender_peticion_kernel_memory(int socket_kernel, t_log* logger) {
                 escribir_bloque_swap(numero_bloque, datos_a_escribir);
                 free(datos_a_escribir);
 
-                t_paquete* paquete_rta = crear_paquete(ESCRITURA_SWAP_OK);
-                enviar_paquete(paquete_rta, socket_kernel);
-                eliminar_paquete(paquete_rta);
+                op_code rta = ESCRITURA_SWAP_OK;
+                send(socket_kernel, &rta, sizeof(op_code), 0);
                 break;
             }
 

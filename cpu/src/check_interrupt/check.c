@@ -2,50 +2,6 @@
 #include "utils/utils.h"
 #include "cpu.h"
 
-bool hay_interrupcion = false;
-uint32_t pid_a_interrumpir = 0;
-t_motivo_interrupcion motivo_actual = SIN_INTERRUPCION;
-
-// Mutex para proteger el buzón (opcional pero muy recomendado)
-pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
-
-void* manejar_interrupt(void* arg) {
-    while (1) {
-        op_code operacion = recibir_operacion(fd_kernel_scheduler);
-        log_warning(logger, "## Interrupción recibida: %d", operacion);
-
-        t_motivo_interrupcion motivo_mapeado;
-
-        switch (operacion) {
-            case INTERRUPCION_FIN_DE_QUANTUM:
-                motivo_mapeado = INT_QUANTUM;
-                break;
-            case INTERRUPCION_DESALOJO_POR_PRIORIDAD:
-                motivo_mapeado = INT_DESALOJO_POR_PRIORIDAD;
-                break;
-            case INTERRUPCION_DESALOJO_POR_COMPACTACION:
-                motivo_mapeado = INT_DESALOJO_POR_COMPACTACION;
-                break;
-            default:
-                log_warning(logger, "Operación desconocida: %d", operacion);
-                continue;
-        }
-
-        t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
-        uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
-        eliminar_buffer(buffer);
-
-        pthread_mutex_lock(&mutex_interrupcion);
-        hay_interrupcion = true;
-        pid_a_interrumpir = pid_recibido;
-        motivo_actual = motivo_mapeado;
-        pthread_mutex_unlock(&mutex_interrupcion);
-
-        log_warning(logger, "Interrupción para PID %d, motivo: %d", pid_recibido, motivo_mapeado);
-    }
-    return NULL;
-}
-
 void devolver_interrupcion_al_kernel(uint32_t pid, t_motivo_interrupcion motivo, int socket_kernel) {
    t_paquete* paquete = crear_paquete(PROCESO_DESALOJADO);
 
@@ -78,36 +34,45 @@ void devolver_interrupcion_al_kernel(uint32_t pid, t_motivo_interrupcion motivo,
 
 bool check_interrupt() {
     bool desalojar = false;
+    op_code operacion;
 
-    pthread_mutex_lock(&mutex_interrupcion);
-    
-    if (hay_interrupcion) {
-        // Chequeamos si la interrupción es para el proceso que estamos corriendo AHORA
+    // 1. Miramos el socket de reojo. 
+    // DONTWAIT: Si no hay nada, devuelve -1 al instante y el ciclo sigue.
+    // PEEK: Copia los datos pero los deja en el socket por si no nos sirven.
+    int bytes = recv(fd_kernel_scheduler, &operacion, sizeof(op_code), MSG_PEEK | MSG_DONTWAIT);
+
+    // 2. Si detectamos una interrupción en el "buzón"...
+    if (bytes > 0 && (operacion == INTERRUPCION_FIN_DE_QUANTUM || 
+                      operacion == INTERRUPCION_DESALOJO_POR_PRIORIDAD || 
+                      operacion == INTERRUPCION_DESALOJO_POR_COMPACTACION)) {
+
+        // 3. ¡Ahora sí la sacamos del socket de verdad!
+        recv(fd_kernel_scheduler, &operacion, sizeof(op_code), MSG_WAITALL);
+
+        // 4. Consumimos el resto del paquete
+        t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
+        uint32_t pid_a_interrumpir = extraer_uint32_del_buffer(buffer);
+        eliminar_buffer(buffer);
+
+        // 5. Chequeamos que sea para nosotros
         if (pid_a_interrumpir == pcb_actual->pid) {
+            log_info(logger, "Atendiendo interrupción %d. Desalojando PID: %d", operacion, pcb_actual->pid);
             
-            log_info(logger, "Atendiendo interrupción. Desalojando PID: %d", pcb_actual->pid);
-            
-            // 1. Actualizar contexto en Memoria (Como pide tu enunciado)
-            // Esto implica mandar los registros (AX, BX, PC, etc.) por socket a Kernel Memory
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
-            // 2. Devolver PID y motivo al Kernel Scheduler
-            devolver_interrupcion_al_kernel(pcb_actual->pid, motivo_actual, fd_kernel_scheduler);
+            t_motivo_interrupcion motivo_mapeado;
+            if (operacion == INTERRUPCION_FIN_DE_QUANTUM) motivo_mapeado = INT_QUANTUM;
+            else if (operacion == INTERRUPCION_DESALOJO_POR_PRIORIDAD) motivo_mapeado = INT_DESALOJO_POR_PRIORIDAD;
+            else motivo_mapeado = INT_DESALOJO_POR_COMPACTACION;
             
-            desalojar = true; // Le avisamos al ciclo que corte
+            devolver_interrupcion_al_kernel(pcb_actual->pid, motivo_mapeado, fd_kernel_scheduler);
             
+            desalojar = true;
         } else {
-            // CASO CONTRARIO: Se descarta la interrupción
             log_info(logger, "Interrupción descartada. Era para PID %d pero ejecuta PID %d", 
                      pid_a_interrumpir, pcb_actual->pid);
         }
-        
-        // Vaciamos el buzón (ya la atendimos o la descartamos)
-        hay_interrupcion = false;
-        motivo_actual = SIN_INTERRUPCION;
     }
-    
-    pthread_mutex_unlock(&mutex_interrupcion);
-    
+
     return desalojar;
 }

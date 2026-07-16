@@ -254,6 +254,7 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
 
         // 3. OPERATORIA DE RED
         t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
+        agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_pedir_ahora, sizeof(uint32_t));
         
@@ -643,7 +644,7 @@ void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_sysc
 
     // [Datos_necesarios] -> Siempre conviene mandar el PID primero
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &dir_logica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &dir_fisica, sizeof(uint32_t));
     agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
 
     // 3. Enviamos

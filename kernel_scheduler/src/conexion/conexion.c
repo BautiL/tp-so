@@ -215,21 +215,33 @@ void* escuchar_kernel_memory(void* arg){
                 manejar_bsod();
                 break;
             }
-            case LECTURA_OK:{
-                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
-                
-                int pid;
-                memcpy(&pid, buffer->stream, sizeof(int));
-                t_pcb* pcb = buscar_pcb_block_por_pid(pid);
-                
+            case LECTURA_OK: {
+            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+            
+            int pid;
+            int cantidad_bytes;
+            extraer_de_buffer(buffer, &pid, sizeof(int));
+            extraer_de_buffer(buffer, &cantidad_bytes, sizeof(int));
+            
+            void* texto = malloc(cantidad_bytes);
+            extraer_de_buffer(buffer, texto, cantidad_bytes);
+            eliminar_buffer(buffer);
+
+            t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+            if(pcb != NULL) {
                 t_paquete* paquete = crear_paquete(EJECUTAR_IO);
-                agregar_a_paquete(paquete,buffer->stream,buffer->size);
+                
+                // Formato exacto que espera la Interfaz IO
+                agregar_a_paquete(paquete, &pid, sizeof(int));
+                agregar_a_paquete(paquete, &cantidad_bytes, sizeof(int));
+                agregar_a_paquete(paquete, texto, cantidad_bytes);
 
                 enviar_paquete(paquete, pcb->socket_io_asignada);
                 eliminar_paquete(paquete);
-                eliminar_buffer(buffer);
-                break;
             }
+            free(texto);
+            break;
+        }
             case PROCESO_CREADO_OK:{
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 int pid;
@@ -408,21 +420,15 @@ void* escuchar_kernel_memory(void* arg){
                 break;
         }             
         case ESCRITURA_OK: {
-            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory); // Ajustá al nombre de tu variable
+            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
             eliminar_buffer(buffer);
 
-            // Buscás el PCB en tus listas
-            t_pcb* pcb = buscar_pcb_block_por_pid(pid); // O la función que uses para buscar
+            t_pcb* pcb = buscar_pcb_block_por_pid(pid); 
             
             if(pcb != NULL) {
                 log_info(logger, "Memoria confirmó STDIN. Despertando PID: %d", pid);
-                // Lo movemos a READY o SUSP_READY según dónde esté
-                if (pcb->estado_de_bloqueo == BLOCK_ESPERANDO_IO) { // o simplemente if(pcb->estado == BLOCK)
-                    mover_block_a_ready(pcb);
-                } else {
-                    mover_suspend_block_a_suspend_ready(pcb);
-                }
+                finalizar_io_pcb(pcb); // Reutilizamos tu súper función
             }
             break;
         }  
@@ -798,16 +804,16 @@ static void handle_syscall(int socket_cliente){
         int cantidadBytes;
         uint32_t direccion;
 
-        extraer_de_buffer(buffer,&cantidadBytes,sizeof(int));
-        extraer_de_buffer(buffer,&direccion,sizeof(uint32_t));
+        // INVERTIMOS LA EXTRACCIÓN (Ahora coinciden CPU y Scheduler)
+        extraer_de_buffer(buffer, &direccion, sizeof(uint32_t));
+        extraer_de_buffer(buffer, &cantidadBytes, sizeof(int));
 
         pcb->cantidad_de_Bytes = cantidadBytes;
-        pcb->registro_direccion_fisica = direccion;
+        pcb->registro_direccion_fisica = direccion; // Ya contiene la física real
         pcb->tipo_de_io = IO_STDOUT;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
 
         mover_exec_a_block(pcb);
-        
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
         break;

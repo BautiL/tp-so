@@ -59,18 +59,18 @@ void liberar_bloque_swap(uint32_t indice_bloque) {
 void enviar_bloque_swap(uint32_t numero_bloque, void* datos) {
     t_paquete* paquete = crear_paquete(ESCRITURA_SWAP);
     agregar_a_paquete(paquete, &numero_bloque, sizeof(uint32_t));
-    agregar_a_paquete(paquete, datos, swap->tamanio_bloque_swap);
+    agregar_a_paquete(paquete, datos, swap->tamanio_bloque_swap); 
     
     enviar_paquete(paquete, fd_cliente_swap);
     eliminar_paquete(paquete);
 
-    // VITAL: Consumimos el paquete entero para no dejar basura
-    op_code codigo = recibir_operacion(fd_cliente_swap);
+    // ==========================================
+    // ¡CAMBIO ACÁ! Esperamos la respuesta de forma directa y segura
+    // ==========================================
+    op_code codigo;
+    recv(fd_cliente_swap, &codigo, sizeof(op_code), MSG_WAITALL);
     
-    if (codigo == ESCRITURA_SWAP_OK) {
-        t_buffer* buffer_vacio = recibir_buffer(fd_cliente_swap);
-        eliminar_buffer(buffer_vacio); // Limpiamos el '0' del socket
-    } else {
+    if (codigo != ESCRITURA_SWAP_OK) {
         log_error(logger, "Error al escribir el bloque %d en SWAP", numero_bloque);
     }
 }
@@ -102,17 +102,15 @@ void* pedir_bloque_al_swap(uint32_t numero_bloque) {
 // =======================================================
 void mover_segmento_a_swap(t_segmento* segmento) {
     uint32_t bloques_necesarios = (segmento->tamanio + swap->tamanio_bloque_swap - 1) / swap->tamanio_bloque_swap;
-
     segmento->cantidad_bloques_swap = bloques_necesarios;
     segmento->bloques_swap = malloc(sizeof(uint32_t) * bloques_necesarios);
 
-    // 1. Pedimos TODO el segmento al Memory Stick correspondiente por red
+    log_info(logger, "DEBUG: Recuperando datos fragmentados de los Sticks...");
     void* datos_segmento = pedir_datos_a_memory_stick(segmento->pid, segmento->base, segmento->tamanio);
     
-    if (datos_segmento == NULL) {
-        log_error(logger, "Error: No se pudo traer los datos del segmento ID %d desde el Memory Stick", segmento->sid);
-        return;
-    }
+    if (datos_segmento == NULL) return;
+
+    log_info(logger, "DEBUG: Datos recuperados. Buscando bloque libre en SWAP...");
 
     for (uint32_t i = 0; i < bloques_necesarios; i++) {
         uint32_t bloque_asignado = obtener_bloque_libre_swap();
@@ -120,30 +118,28 @@ void mover_segmento_a_swap(t_segmento* segmento) {
 
         uint32_t bytes_a_copiar = swap->tamanio_bloque_swap;
         uint32_t bytes_restantes = segmento->tamanio - (i * swap->tamanio_bloque_swap);
-        if (bytes_restantes < swap->tamanio_bloque_swap) {
-            bytes_a_copiar = bytes_restantes;
-        }
+        if (bytes_restantes < swap->tamanio_bloque_swap) bytes_a_copiar = bytes_restantes;
 
         void* buffer_temporal = calloc(1, swap->tamanio_bloque_swap);
-        
-        // 2. Extraemos el pedacito correspondiente del buffer gigante
-        // (El cast a char* asegura que la aritmética de punteros avance de a 1 byte)
         memcpy(buffer_temporal, (char*)datos_segmento + (i * swap->tamanio_bloque_swap), bytes_a_copiar);
 
+        log_info(logger, "DEBUG: Bloque %d asignado. Enviando a SWAP...", bloque_asignado);
         enviar_bloque_swap(bloque_asignado, buffer_temporal);
+        log_info(logger, "DEBUG: Bloque enviado y confirmado por SWAP.");
         
         free(buffer_temporal);
     }
 
-    free(datos_segmento); // Liberamos el buffer gigante 
+    free(datos_segmento);
 
-    // 3. Liberamos el espacio físico (tu función óptima) y consolidamos
+    log_info(logger, "DEBUG: SWAP guardó todo. Marcando espacio de RAM como libre...");
     marcar_bloque_libre(segmento->pid, segmento->sid);
-    consolidar_huecos();
-    segmento->suspendido = true;
     
-    log_info(logger, "Segmento ID %d movido a SWAP (%d bloques asignados)", 
-             segmento->sid, bloques_necesarios);
+    log_info(logger, "DEBUG: Consolidando huecos de RAM...");
+    consolidar_huecos();
+    
+    segmento->suspendido = true;
+    log_info(logger, "Segmento ID %d movido a SWAP", segmento->sid);
 }
 
 // =======================================================

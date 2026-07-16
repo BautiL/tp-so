@@ -98,6 +98,7 @@ typedef struct {
 extern t_kernel_memory* memoria;
 extern t_kernel_memory_config* memoria_config;
 extern t_swap* swap;
+extern sem_t sem_escritura_ms;
 
 void inicializar_estructuras_memoria(t_config* archivo_config);
 void destruir_estructuras_memoria();

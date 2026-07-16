@@ -205,9 +205,6 @@ void suspender_proceso(uint32_t pid){
         log_info(logger, "DEBUG: A punto de mandar a SWAP el segmento %d...", segmento->sid);
         mover_segmento_a_swap(segmento);
         log_info(logger, "DEBUG: SWAP confirmó el guardado del segmento %d!", segmento->sid);
-       
-        marcar_bloque_libre(pid, segmento->sid);
-        consolidar_huecos();
     }
 
     // Limpiamos la lista auxiliar que nos creó dictionary_keys
@@ -288,6 +285,8 @@ void des_suspender_proceso(uint32_t pid) {
 
     // Si el while termina, todos los segmentos se restauraron con éxito
     log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
-    op_code respuesta_ok = DESUSPENSION_OK;
-    send(memoria->fd_scheduler, &respuesta_ok, sizeof(op_code), 0);
+    t_paquete* p_ok = crear_paquete(DESUSPENSION_OK);
+    agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
+    enviar_paquete(p_ok, memoria->fd_scheduler);
+    eliminar_paquete(p_ok);
 }
