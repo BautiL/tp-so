@@ -6,6 +6,7 @@
 #include "../estructuras/estructuras.h"
 #include "../procesos/procesos.h"
 #include "memory_stick/memory_stick.h"
+#include "../swap/swap.h"
 
 t_bloque_memoria* buscar_hueco(int tamanio){
     
@@ -278,3 +279,87 @@ void eliminar_segmento(uint32_t pid, uint32_t sid){
     free(key);
 }
 
+t_segmento* buscar_segmento(uint32_t pid, uint32_t sid) {
+    t_proceso* proceso = buscar_proceso(pid);
+
+    if (proceso == NULL) {
+        return NULL;
+    }
+
+    char* key = string_itoa(sid);
+    t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
+    free(key);
+
+    return segmento;
+}
+
+// Si el segmento está en SWAP, lo trae a RAM antes de que alguien lo lea/escriba.
+// Reusa la misma lógica de búsqueda de hueco + compactación que ya usás en
+// des_suspender_proceso, pero acotada a UN solo segmento (no al proceso entero).
+bool asegurar_segmento_en_ram(t_segmento* segmento, uint32_t pid) {
+    if (!segmento->suspendido) {
+        return true; // ya está en RAM, no hay nada que hacer
+    }
+
+    log_info(logger, "Segmento %d del PID %d está en SWAP. Restaurando antes de operar...",
+             segmento->sid, pid);
+
+    t_bloque_memoria* hueco_libre = buscar_hueco(segmento->tamanio);
+
+    if (hueco_libre == NULL) {
+        log_info(logger, "No hay hueco continuo para restaurar el segmento %d del PID %d. Solicitando compactación...",
+                 segmento->sid, pid);
+
+        op_code codigo = COMPACTACION;
+        t_paquete* p_compactacion = crear_paquete(codigo);
+        agregar_a_paquete(p_compactacion, &pid, sizeof(int));
+        enviar_paquete(p_compactacion, memoria->fd_scheduler);
+        eliminar_paquete(p_compactacion);
+
+        compactar_memoria(); // pausa y hace el ida y vuelta con el Scheduler
+
+        hueco_libre = buscar_hueco(segmento->tamanio);
+
+        if (hueco_libre == NULL) {
+            log_error(logger, "OOM: No se pudo restaurar el segmento %d del PID %d ni compactando.",
+                      segmento->sid, pid);
+            return false;
+        }
+    }
+
+    segmento->base = hueco_libre->base;
+    actualizar_bloques_memoria(segmento);
+    restaurar_segmento_desde_swap(segmento);
+
+    return true;
+}
+
+// Traduce una dirección lógica del proceso a una dirección física real de RAM.
+// Hace lo mismo que la MMU de la CPU (mmu.c), pero corriendo del lado del
+// Kernel Memory y justo antes de usar la dirección, contra la tabla de
+// segmentos ACTUAL (post compactación / post desuspensión).
+bool traducir_direccion_logica(uint32_t pid, uint32_t direccion_logica, uint32_t bytes_a_operar, uint32_t* direccion_fisica_resultado) {
+    uint32_t tam_segmento = memoria_config->segment_max_size;
+    uint32_t numero_segmento = direccion_logica / tam_segmento;
+    uint32_t desplazamiento = direccion_logica % tam_segmento;
+
+    t_segmento* segmento = buscar_segmento(pid, numero_segmento);
+
+    if (segmento == NULL) {
+        log_error(logger, "Segmentation Fault: PID %d no posee el segmento %d", pid, numero_segmento);
+        return false;
+    }
+
+    if (desplazamiento + bytes_a_operar > segmento->tamanio) {
+        log_error(logger, "Segmentation Fault: PID %d - desplazamiento %d + %d bytes excede el segmento %d (tamaño %d)",
+                   pid, desplazamiento, bytes_a_operar, numero_segmento, segmento->tamanio);
+        return false;
+    }
+
+    if (!asegurar_segmento_en_ram(segmento, pid)) {
+        return false; // OOM real, no se pudo traer de SWAP
+    }
+
+    *direccion_fisica_resultado = segmento->base + desplazamiento;
+    return true;
+}

@@ -316,21 +316,15 @@ static void* temporizador_suspension(void* arg)
 
     pthread_mutex_lock(&mutex_block);
 
-    // Si sigue bloqueado en el mismo ciclo y no fue cancelado...
+    // Si sigue bloqueado en el mismo ciclo y no fue cancelado, se suspende
+    // sin excepciones (SLEEP, MUTEX, STDIN o STDOUT). Con direcciones lógicas,
+    // la traducción a física se resuelve en Kernel Memory recién en el momento
+    // real del acceso, restaurando desde SWAP si hace falta.
     if(pcb->estado == BLOCK && !pcb->suspension_cancelada && pcb->ciclo_bloqueo == mi_ciclo)
     {
-        // ========================================================
-        // ¡EL ESCUDO ANTI-SUSPENSIÓN!
-        // Protegemos las direcciones físicas de STDIN y STDOUT
-        // ========================================================
-        if (pcb->tipo_de_io == IO_STDIN || pcb->tipo_de_io == IO_STDOUT) {
-            log_warning(logger, "## (%d) Suspensión abortada: Protegiendo dir física pendiente de IO.", pcb->pid);
-        } else {
-            // Si es SLEEP o MUTEX, lo suspendemos sin miedo
-            pcb->estado = SUSP_BLOCK;
-            pcb->tiempo_suspendido = __sync_fetch_and_add(&contador_global_tiempo_suspendido,1);
-            suspender = true;
-        }
+        pcb->estado = SUSP_BLOCK;
+        pcb->tiempo_suspendido = __sync_fetch_and_add(&contador_global_tiempo_suspendido,1);
+        suspender = true;
     }
 
     pthread_mutex_unlock(&mutex_block);

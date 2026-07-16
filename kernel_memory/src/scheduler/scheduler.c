@@ -18,12 +18,26 @@ void enviar_peticion_lectura(uint32_t pid, int socket, int offset_ms, int bytes_
     eliminar_paquete(paquete);
 }
 
-void pedido_lectura(uint32_t pid, uint32_t direccion_fisica, uint32_t cantidad_bytes) {
+void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_bytes) {
+
+    uint32_t direccion_fisica;
+
+    if (!traducir_direccion_logica(pid, direccion_logica, cantidad_bytes, &direccion_fisica)) {
+        log_error(logger, "Fallo al traducir dirección lógica %d del PID %d. Abortando lectura.",
+                  direccion_logica, pid);
+
+        t_paquete* p_error = crear_paquete(LECTURA_NO);
+        agregar_a_paquete(p_error, &pid, sizeof(uint32_t));
+        enviar_paquete(p_error, memoria->fd_scheduler);
+        eliminar_paquete(p_error);
+        return;
+    }
+
     t_lectura_pendiente* lectura = malloc(sizeof(t_lectura_pendiente));
     lectura->pid = pid;
     lectura->buffer = malloc(cantidad_bytes);
     lectura->bytes_totales = cantidad_bytes;
-    lectura->bytes_recibidos = 0; // ¡Lo vamos a usar como "cursor" para ir pegando los datos!
+    lectura->bytes_recibidos = 0;
 
     pthread_mutex_init(&lectura->mutex, NULL);
     sem_init(&lectura->sem_fin, 0, 0);
@@ -70,7 +84,16 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_fisica, uint32_t cantidad_b
     free(key);
 }
 
-bool pedido_escritura(uint32_t dir_fisica_inicial, uint32_t total_bytes, void* datos_a_escribir) {
+bool pedido_escritura(uint32_t pid, uint32_t dir_logica_inicial, uint32_t total_bytes, void* datos_a_escribir) {
+
+    uint32_t dir_fisica_inicial;
+
+    if (!traducir_direccion_logica(pid, dir_logica_inicial, total_bytes, &dir_fisica_inicial)) {
+        log_error(logger, "Fallo al traducir dirección lógica %d del PID %d. Abortando escritura.",
+                  dir_logica_inicial, pid);
+        return false; // el llamador ya sabe responder ESCRITURA_NO con esto
+    }
+
     uint32_t bytes_restantes = total_bytes;
     uint32_t dir_actual = dir_fisica_inicial;
     uint32_t bytes_ya_enviados = 0;
@@ -221,29 +244,28 @@ void atender_scheduler(int socket_scheduler) {
             t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
 
             uint32_t pid = extraer_uint32_del_buffer(buffer);
-            uint32_t direccion_fisica = extraer_uint32_del_buffer(buffer);
+            uint32_t direccion_logica = extraer_uint32_del_buffer(buffer);
             uint32_t cantidad_bytes = extraer_uint32_del_buffer(buffer);
 
             eliminar_buffer(buffer);
 
-            pedido_lectura(pid, direccion_fisica, cantidad_bytes);
+            pedido_lectura(pid, direccion_logica, cantidad_bytes);
             break;
         }
         case ESCRITURA_MEMORIA: {
             t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
-            
+
             uint32_t pid = extraer_uint32_del_buffer(buffer);
-            uint32_t direccion_fisica = extraer_uint32_del_buffer(buffer);
+            uint32_t direccion_logica = extraer_uint32_del_buffer(buffer);
             uint32_t cantidad_bytes = extraer_uint32_del_buffer(buffer);
-            
+
             void* datos = malloc(cantidad_bytes);
             extraer_de_buffer(buffer, datos, cantidad_bytes);
             eliminar_buffer(buffer);
 
-            // ¡Derecho a escribir en los Sticks!
-            bool escritura_exitosa = pedido_escritura(direccion_fisica, cantidad_bytes, datos);
+            bool escritura_exitosa = pedido_escritura(pid, direccion_logica, cantidad_bytes, datos);
             free(datos);
-            
+
             op_code codigo_rta = escritura_exitosa ? ESCRITURA_OK : ESCRITURA_NO;
             t_paquete* p_ok = crear_paquete(codigo_rta);
             agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));

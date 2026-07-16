@@ -116,11 +116,6 @@ void intentar_compactar()
         return;
     }
 
-    if(io_memoria_en_curso > 0) {
-        pthread_mutex_unlock(&mutex_compactacion);
-        return;
-    }
-
     if(!todas_cpus_libres())
     {
         log_info(logger,"SALE 3");
@@ -191,6 +186,29 @@ static void finalizar_syscall_no_bloqueante()
     }
 
     intentar_compactar();
+}
+
+static void abortar_proceso_por_fallo_memoria(uint32_t pid, char* motivo) {
+    t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+
+    if (pcb != NULL) {
+        log_error(logger, "## (%d) %s. Proceso finalizado.", pid, motivo);
+        mover_block_a_exit(pcb);
+    } else if ((pcb = buscar_pcb_ready_por_pid(pid)) != NULL) {
+        log_error(logger, "## (%d) %s. Proceso finalizado (estaba en READY).", pid, motivo);
+        mover_ready_a_exit(pcb);
+    } else if ((pcb = buscar_pcb_exec_por_pid(pid)) != NULL) {
+        log_error(logger, "## (%d) %s. Proceso finalizado (estaba en EXEC).", pid, motivo);
+        mover_exec_a_exit(pcb);
+    } else {
+        log_warning(logger, "## (%d) %s pero no se encontró el PCB en ningún estado conocido.", pid, motivo);
+        return;
+    }
+
+    t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    enviar_paquete(paquete, fd_cliente_kernel_Memory);
+    eliminar_paquete(paquete);
 }
 // ===================== Conexion con Kernel Memory =====================
 t_pcb* remover_pcb_por_pid(t_list* lista, int pid)
@@ -395,11 +413,6 @@ void* escuchar_kernel_memory(void* arg){
                         log_info(logger, "Escritura IO finalizada -> PID %d a SUSPEND_READY (Opción B)", pid);
                     }
                 }
-                pthread_mutex_lock(&mutex_compactacion);
-                io_memoria_en_curso--;
-                pthread_mutex_unlock(&mutex_compactacion);
-                
-                intentar_compactar(); // Por si había una compactación frenada por esta IO
                 break;
             }
 
@@ -407,11 +420,16 @@ void* escuchar_kernel_memory(void* arg){
                 t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
                 uint32_t pid = extraer_uint32_del_buffer(buffer);
                 eliminar_buffer(buffer);
-                
-                log_error(logger, "Fallo de IO en Memoria. Abortando PID %d", pid);
-                t_pcb* pcb = buscar_pcb_block_por_pid(pid);
-                if(pcb == NULL) pcb = buscar_pcb_por_pid(pid, estado_suspend_block);
-                if(pcb != NULL) mover_exec_a_exit(pcb); // Limpiamos el proceso fallido
+
+                abortar_proceso_por_fallo_memoria(pid, "Fallo de escritura en Memoria (Segmentation Fault u OOM)");
+                break;
+            }
+            case LECTURA_NO: {
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                uint32_t pid = extraer_uint32_del_buffer(buffer);
+                eliminar_buffer(buffer);
+
+                abortar_proceso_por_fallo_memoria(pid, "Fallo de lectura en Memoria (Segmentation Fault u OOM)");
                 break;
             }
             case CREACION_OK:{
@@ -831,12 +849,8 @@ static void handle_syscall(int socket_cliente){
         extraer_de_buffer(buffer,&direccion,sizeof(uint32_t));
         extraer_de_buffer(buffer,&cantidadBytes,sizeof(int));
 
-        pthread_mutex_lock(&mutex_compactacion);
-        io_memoria_en_curso++;
-        pthread_mutex_unlock(&mutex_compactacion);
-
         pcb->cantidad_de_Bytes = cantidadBytes;
-        pcb->registro_direccion_fisica = direccion;
+        pcb->registro_direccion_logica = direccion;
         pcb->tipo_de_io = IO_STDIN;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
 
@@ -855,7 +869,7 @@ static void handle_syscall(int socket_cliente){
         extraer_de_buffer(buffer, &cantidadBytes, sizeof(int));
 
         pcb->cantidad_de_Bytes = cantidadBytes;
-        pcb->registro_direccion_fisica = direccion; // Ya contiene la física real
+        pcb->registro_direccion_logica = direccion; // Ya contiene la lógica real
         pcb->tipo_de_io = IO_STDOUT;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
 

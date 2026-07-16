@@ -26,7 +26,7 @@ typedef struct {
     int             prioridad_original;
 //========Para IO============    
     int             cantidad_de_Bytes; //paara stddin
-    uint32_t        registro_direccion_fisica;//Direccion fisica
+    uint32_t        registro_direccion_logica;//Direccion fisica
     int             milisegundos;//para sleep
     char*           cadena_Bytes; //para stdout
 

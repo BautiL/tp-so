@@ -38,7 +38,7 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
 
             t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
             agregar_a_paquete(paquete, &(pcb->pid), sizeof(int)); // ¡FALTABA EL PID!
-            agregar_a_paquete(paquete, &(pcb->registro_direccion_fisica), sizeof(uint32_t)); // (Que ahora guarda la Lógica gracias al Paso 2)
+            agregar_a_paquete(paquete, &(pcb->registro_direccion_logica), sizeof(uint32_t)); // (Que ahora guarda la Lógica gracias al Paso 2)
             agregar_a_paquete(paquete, &cantidadDeBytes, sizeof(int));
             agregar_a_paquete(paquete, bytes, cantidadDeBytes);
             
@@ -62,7 +62,7 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
 static void limpiarPcb(t_pcb *pcb){
     free(pcb->cadena_Bytes); 
     pcb->cadena_Bytes= NULL;
-    pcb->registro_direccion_fisica = 0;
+    pcb->registro_direccion_logica = 0;
     pcb->cantidad_de_Bytes = 0;
     pcb->milisegundos = 0;
     pcb->tipo_de_io = IO_NINGUNA;
@@ -241,7 +241,7 @@ void* gestionar_io(void* arg){
         case IO_STDOUT:
             t_paquete* memoria= crear_paquete(LECTURA_MEMORIA);
             agregar_a_paquete(memoria, &(pcb->pid), sizeof(int)); //[pid][direccion][cantidadBytes]
-            agregar_a_paquete(memoria,&(pcb->registro_direccion_fisica), sizeof(uint32_t));
+            agregar_a_paquete(memoria,&(pcb->registro_direccion_logica), sizeof(uint32_t));
             agregar_a_paquete(memoria, &(pcb->cantidad_de_Bytes), sizeof(int));
             enviar_paquete(memoria, fd_cliente_kernel_Memory);
             
