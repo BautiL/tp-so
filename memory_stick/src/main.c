@@ -119,6 +119,8 @@ int main(int argc, char* argv[]) {
     char* ip_kernel_memory = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
     char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_kernel = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
+    char* ip_escucha;
+    char* puerto_escucha;
 
     if (fd_kernel != -1) {
         op_code mi_id = HANDSHAKE_MEMORY_STICK;
@@ -126,8 +128,6 @@ int main(int argc, char* argv[]) {
         log_info(logger_stick, "Handshake enviado al Kernel Memory.");
         op_code rta_handshake;
         recv(fd_kernel, &rta_handshake, sizeof(op_code), MSG_WAITALL);
-        char* ip_escucha;
-        char* puerto_escucha;
 
         switch(config_get_int_value(config, "NUMERO")) {
             case 1: {
@@ -182,7 +182,6 @@ int main(int argc, char* argv[]) {
         pthread_detach(hilo_kernel);
     }
 
-    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_1");
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
     log_info(logger_stick, "Memory Stick iniciado con %d bytes. Esperando clientes...", tamanio);
 
