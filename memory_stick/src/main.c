@@ -126,9 +126,36 @@ int main(int argc, char* argv[]) {
         log_info(logger_stick, "Handshake enviado al Kernel Memory.");
         op_code rta_handshake;
         recv(fd_kernel, &rta_handshake, sizeof(op_code), MSG_WAITALL);
+        char* ip_escucha;
+        char* puerto_escucha;
 
-        char* ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_1");
-        char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_1");
+        switch(config_get_int_value(config, "NUMERO")) {
+            case 1: {
+                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_1");
+                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_1");
+                break;
+            }
+            case 2: {
+                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_2");
+                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_2");
+                break;
+            }
+            case 3: {
+                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_3");
+                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_3");
+                break;
+            }
+            case 4: {
+                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_4");
+                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_4");
+                break;
+            }
+            default: {
+                printf("Error: numero de mem_stick no contemplado");
+                return EXIT_FAILURE;
+            }
+        }
+        
 
         t_paquete* paquete_ms = crear_paquete(TAMANIO_STICK);
     
