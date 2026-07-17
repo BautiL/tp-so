@@ -1,0 +1,13 @@
+# pack-refs with: peeled fully-peeled sorted 
+c9a0fbd7ab883e44bfb209d72a31285d45d49c0f refs/remotes/origin/cpu
+19d7f0377f71a4f25c02f92972c05709022b80de refs/remotes/origin/develop
+976606c6599043b075ea67e1d348992e1d3571d2 refs/remotes/origin/io
+91024cfd9ac06debd2ff17dd409a82698e5ca418 refs/remotes/origin/kernel_memory
+5f668854a636743a1375730029f38dbc27eaa8f9 refs/remotes/origin/kernel_scheduler
+4004052392a2b2740fe4e1fde9b403ec2a7ec221 refs/remotes/origin/main
+2f9ee7059cb8208db1e5b1a9d69986e59e42981a refs/remotes/origin/memory_stick
+2f9ee7059cb8208db1e5b1a9d69986e59e42981a refs/remotes/origin/swap
+57b042abd3599d1715c7b8dd0e5f6f1a7f9a7036 refs/tags/checkpoint-1
+^d4a3d9dab1464d58348acc273ccc41919033ab94
+644311a98ddf74527e4be04c7555de502a2b4104 refs/tags/checkpoint-2
+^ed486f965eaf0e7dcb52f4a8901037c958f25df9

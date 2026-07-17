@@ -1,0 +1,140 @@
+[1mdiff --git a/io/src/main.c b/io/src/main.c[m
+[1mindex 0791073..8e043eb 100644[m
+[1m--- a/io/src/main.c[m
+[1m+++ b/io/src/main.c[m
+[36m@@ -4,12 +4,6 @@[m
+ #include "stdout.h"[m
+ #include "sleep.h"[m
+ [m
+[31m-typedef enum {[m
+[31m-    IO_STDIN = 1,[m
+[31m-    IO_STDOUT = 2,[m
+[31m-    IO_SLEEP = 3[m
+[31m-} tipo_io;[m
+[31m-[m
+ int main(int argc, char* argv[]) {[m
+     saludar("io");[m
+ [m
+[36m@@ -46,6 +40,13 @@[m [mint main(int argc, char* argv[]) {[m
+     // 3. Conectarse al Kernel (incluye handshake), se guarda en la variable -> int conexion_kernel = -1;[m
+     conectarse_a_KernelScheduler(config, logger);[m
+ [m
+[32m+[m[32m    // 5. Registrar IO en el Kernel: envio el tipo crudo (el Kernel ya hizo handshake)[m
+[32m+[m[32m    if (send(fd_cliente_Kernel, &tipo, sizeof(tipo), 0) == -1) {[m
+[32m+[m[32m        log_error(logger, "Error enviando registro de IO");[m
+[32m+[m[32m        limpiar_recursos(config, logger);[m
+[32m+[m[32m        exit(EXIT_FAILURE);[m
+[32m+[m[32m    }[m
+[32m+[m
+     //4.Escuchar el kernel las peticiones de Io que deba hacer[m
+     while (1)[m
+     {[m
+[1mdiff --git a/kernel_scheduler/src/Kernel_Conexion.c b/kernel_scheduler/src/Kernel_Conexion.c[m
+[1mindex d700b3f..ac852af 100644[m
+[1m--- a/kernel_scheduler/src/Kernel_Conexion.c[m
+[1m+++ b/kernel_scheduler/src/Kernel_Conexion.c[m
+[36m@@ -3,6 +3,10 @@[m
+ int fd_servidor_kernel = -1;[m
+ int fd_cliente_kernel_Memory = -1;[m
+ [m
+[32m+[m[32mt_list* lista_io_stdin = list_create();[m
+[32m+[m[32mt_list* lista_io_stdout = list_create();[m
+[32m+[m[32mt_list* lista_io_sleep = list_create();[m
+[32m+[m
+ void conectarse_a_KernelMemory(t_config* config, t_log* logger){[m
+     char *ip_kernel_Memory = config_get_string_value(config,"IP_KERNEL_MEMORY");[m
+     char *puerto_kernel_Memory =config_get_string_value(config,"PUERTO_KERNEL_MEMORY");[m
+[36m@@ -24,7 +28,7 @@[m [mvoid conectarse_a_KernelMemory(t_config* config, t_log* logger){[m
+     }[m
+ }[m
+ [m
+[31m-//No solo inicia el servidor, sino que tambian se queda escuchando[m
+[32m+[m[32m//No solo inicia el servidor, sino que tambien se queda escuchando[m
+ [m
+ void iniciar_servidor_Kernel(t_config* config, t_log* logger){[m
+     //Busco ip y puerto de escucha[m
+[36m@@ -84,8 +88,36 @@[m [mvoid *atender_cliente(void* args){[m
+         send(socket_cliente, &handshakeOk, sizeof(int),0);[m
+         break;[m
+     case HANDSHAKE_IO:[m
+[31m-        log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>[m
+[32m+[m[32m        log_info(logger,"## IO <ID IO> Conectada"); //TODO cambiar <ID IO>   // Falta guardar el socket de clente, y que el io al conectarse pase el tipo que es.[m
+         send(socket_cliente, &handshakeIo, sizeof(int),0);[m
+[32m+[m
+[32m+[m[32m        tipo_io tipo;[m
+[32m+[m[32m        recv(socket_cliente, &tipo, sizeof(tipo_io), MSG_WAITALL);[m
+[32m+[m
+[32m+[m[32m        t_io* nueva_io = malloc(sizeof(t_io));[m
+[32m+[m[32m        nueva_io->socket = socket_cliente;[m
+[32m+[m[32m        nueva_io->tipo = tipo;[m
+[32m+[m[32m        nueva_io->libre = true;[m[41m [m
+[32m+[m
+[32m+[m[32m        switch(tipo){[m
+[32m+[m[32m        case IO_STDIN:[m
+[32m+[m[32m            pthread_mutex_lock(&mutex_io_stdin);[m
+[32m+[m[32m            list_add(lista_io_stdin, nueva_io);[m
+[32m+[m[32m            pthread_mutex_unlock(&mutex_io_stdin);[m
+[32m+[m[32m            break;[m
+[32m+[m
+[32m+[m[32m        case IO_STDOUT:[m
+[32m+[m[32m            pthread_mutex_lock(&mutex_io_stdout);[m
+[32m+[m[32m            list_add(lista_io_stdout, nueva_io);[m
+[32m+[m[32m            pthread_mutex_unlock(&mutex_io_stdout);[m
+[32m+[m[32m            break;[m
+[32m+[m
+[32m+[m[32m        case IO_SLEEP:[m
+[32m+[m[32m            pthread_mutex_lock(&mutex_io_sleep);[m
+[32m+[m[32m            list_add(lista_io_sleep, nueva_io);[m
+[32m+[m[32m            pthread_mutex_unlock(&mutex_io_sleep);[m
+[32m+[m[32m            break;[m
+[32m+[m[32m        }[m
+         break;[m
+     default:[m
+         log_warning(logger,"Operación desconocida");[m
+[1mdiff --git a/kernel_scheduler/src/Kernel_Conexion.h b/kernel_scheduler/src/Kernel_Conexion.h[m
+[1mindex 33cb680..48fe348 100644[m
+[1m--- a/kernel_scheduler/src/Kernel_Conexion.h[m
+[1m+++ b/kernel_scheduler/src/Kernel_Conexion.h[m
+[36m@@ -8,12 +8,24 @@[m
+ [m
+ #include<commons/log.h>[m
+ #include<commons/config.h>[m
+[31m-[m
+ typedef struct {[m
+     int socket;[m
+     t_log* logger;[m
+ } t_args;[m
+ [m
+[32m+[m[32mtypedef struct {[m
+[32m+[m[32m    int socket;[m
+[32m+[m[32m    tipo_io tipo;[m
+[32m+[m[32m    bool libre;[m
+[32m+[m[32m} t_io;[m
+[32m+[m
+[32m+[m[32mextern t_list* lista_io_stdin;[m
+[32m+[m[32mextern t_list* lista_io_stdout;[m
+[32m+[m[32mextern t_list* lista_io_sleep;[m
+[32m+[m
+[32m+[m[32mpthread_mutex_t mutex_io_stdin;[m
+[32m+[m[32mpthread_mutex_t mutex_io_stdout;[m
+[32m+[m[32mpthread_mutex_t mutex_io_sleep;[m
+ [m
+ void conectarse_a_KernelMemory(t_config* config, t_log* logger);[m
+ [m
+[1mdiff --git a/utils/src/utils/utils.h b/utils/src/utils/utils.h[m
+[1mindex e118d26..a9aa81a 100644[m
+[1m--- a/utils/src/utils/utils.h[m
+[1m+++ b/utils/src/utils/utils.h[m
+[36m@@ -40,6 +40,12 @@[m [mtypedef struct {[m
+     t_buffer* buffer;[m
+ } t_paquete;[m
+ [m
+[32m+[m[32mtypedef enum {[m
+[32m+[m[32m    IO_STDIN = 1,[m
+[32m+[m[32m    IO_STDOUT = 2,[m
+[32m+[m[32m    IO_SLEEP = 3[m
+[32m+[m[32m} tipo_io;[m
+[32m+[m
+ /**[m
+  * @name iniciar_servidor[m
+  * @brief Inicia un servidor escuchando en una IP y puerto específicos.[m

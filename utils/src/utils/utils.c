@@ -191,11 +191,24 @@ void extraer_de_buffer(t_buffer* buffer, void* destino, int tamanio) {
 
 char* extraer_string_de_buffer(t_buffer* buffer) {
     int length;
-    // Las strings se mandan como: [TAMAÑO (int)][CONTENIDO (char*)]
-    extraer_de_buffer(buffer, &length, sizeof(int));
     
-    char* valor = malloc(length);
+    // 1. Extraemos el tamaño de la cadena
+    extraer_de_buffer(buffer, &length, sizeof(int));
+
+    // Validamos que no llegue basura por desalineación de red
+    if (length <= 0) {
+        // Devolvemos un string vacío dinámico para que el free() no explote
+        return strdup(""); 
+    }
+
+    // 2. Pedimos memoria: SIEMPRE +1 para el terminador nulo ('\0')
+    char* valor = malloc(length + 1);
+    
+    // 3. Extraemos el texto
     extraer_de_buffer(buffer, valor, length);
+    
+    // 4. Sellamos la cadena para evitar desbordamientos de memoria
+    valor[length] = '\0';
     
     return valor;
 }
@@ -203,6 +216,10 @@ char* extraer_string_de_buffer(t_buffer* buffer) {
 void eliminar_buffer(t_buffer* buffer) {
     free(buffer->stream);
     free(buffer);
+}
+
+void destruir_buffer(t_buffer* buffer) {
+    eliminar_buffer(buffer);
 }
 
 int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger){
@@ -227,4 +244,47 @@ int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger
     log_info(logger, "Handshake OK");
 
     return 1;
+}
+
+void eliminar_paquete(t_paquete* paquete) {
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+}
+char* recibir_string(int socket) {
+    uint32_t tamanio;
+    // 1. Recibimos el tamaño (Si da error, devolvemos NULL)
+    if (recv(socket, &tamanio, sizeof(uint32_t), MSG_WAITALL) <= 0) {
+        return NULL; 
+    }
+
+    // 2. Preparamos la memoria
+    char* texto = malloc(tamanio + 1);
+
+    // 3. Recibimos el texto real
+    if (recv(socket, texto, tamanio, MSG_WAITALL) <= 0) {
+        free(texto);
+        return NULL;
+    }
+
+    texto[tamanio] = '\0';
+    return texto;
+}
+
+uint32_t extraer_uint32_del_buffer(t_buffer* buffer) {
+    uint32_t valor;
+    // Usamos tu función genérica indicando que queremos sacar 4 bytes
+    extraer_de_buffer(buffer, &valor, sizeof(uint32_t));
+    return valor;
+}
+
+op_code recibir_operacion(int socket_cliente) {
+    op_code cod_op;
+    // Recibimos solo el int que representa la operación
+    if (recv(socket_cliente, &cod_op, sizeof(op_code), MSG_WAITALL) > 0) {
+        return cod_op;
+    } else {
+        close(socket_cliente);
+        return -1; // Retornamos -1 si el cliente se desconectó o hubo un error
+    }
 }

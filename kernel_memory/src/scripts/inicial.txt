@@ -1,0 +1,2 @@
+INIT_PROC prueba_memoria.txt 1
+EXIT
