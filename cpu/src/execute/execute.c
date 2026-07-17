@@ -399,7 +399,10 @@ void set(char* registro, char* valor) {
 
     escribir_registro(registro, valor_int);
 
-    aumentar_pc();
+    if(!strcmp(registro, "PC")==0) {
+        aumentar_pc();
+    }
+    
 }
 
 void mov_in(char* registro_destino, bool requiere_traduccion) {
@@ -430,7 +433,9 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
     
     log_info(logger, "MOV_IN exitoso. Se guardó %d en %s", valor_final, registro_destino);
 
-    aumentar_pc();
+    if(!strcmp(registro_destino, "PC")==0) {
+        aumentar_pc();
+    }
 }
 
 void mov_out(char* registro_origen, bool requiere_traduccion) {
@@ -470,7 +475,9 @@ void sum(char* registro_destino, char* registro_origen) {
     escribir_registro(registro_destino, resultado);
 
     log_info(logger, "Ejecutado SUM: guardado %s + %s (%d) en %s", registro_destino, registro_origen, resultado, registro_destino);
-    aumentar_pc();
+    if(!strcmp(registro_destino, "PC")==0) {
+        aumentar_pc();
+    }
 }
 
 void sub(char* registro_destino, char* registro_origen) {
@@ -483,7 +490,9 @@ void sub(char* registro_destino, char* registro_origen) {
     escribir_registro(registro_destino, resultado);
 
     log_info(logger, "Ejecutado SUB: guardado %s - %s (%d) en %s", registro_destino, registro_origen, resultado, registro_destino);
-    aumentar_pc();
+    if(!strcmp(registro_destino, "PC")==0) {
+        aumentar_pc();
+    }
 }
 
 void jnz(char* registro, char* instruccion) {
@@ -499,10 +508,6 @@ void jnz(char* registro, char* instruccion) {
         log_info(logger, "JNZ no ejecutado: numero de instrucción %s es cero", instruccion);
         aumentar_pc();
     }
-
-    escribir_registro(registro, num_instruccion);
-
-    log_info(logger, "Ejecutado JNZ: guardado %d en %s", num_instruccion, registro); 
 }
 
 void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
