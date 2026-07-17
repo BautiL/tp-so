@@ -116,8 +116,8 @@ int main(int argc, char* argv[]) {
     memset(espacio_memoria, 0, tamanio); // Llenamos la memoria de ceros al arrancar
 
     // 2. PASO A: Conectarse al Kernel Memory (Cliente)
-    char* ip_kernel_memory = config_get_string_value(config, "IP_KERNEL_MEMORY");
-    char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
+    char* ip_kernel_memory = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
+    char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_kernel = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
 
     if (fd_kernel != -1) {
@@ -127,8 +127,8 @@ int main(int argc, char* argv[]) {
         op_code rta_handshake;
         recv(fd_kernel, &rta_handshake, sizeof(op_code), MSG_WAITALL);
 
-        char* ip_escucha = config_get_string_value(config, "IP_ESCUCHA");
-        char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+        char* ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_1");
+        char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_1");
 
         t_paquete* paquete_ms = crear_paquete(TAMANIO_STICK);
     
@@ -155,7 +155,7 @@ int main(int argc, char* argv[]) {
         pthread_detach(hilo_kernel);
     }
 
-    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_1");
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
     log_info(logger_stick, "Memory Stick iniciado con %d bytes. Esperando clientes...", tamanio);
 

@@ -24,8 +24,8 @@ t_pcb* pcb_actual = NULL;
 void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_real) {
     op_code cpu_id = HANDSHAKE_CPU;
     // 1. Conexión a Kernel Memory
-    char* ip_memoria = config_get_string_value(config, "IP_KERNEL_MEMORY");
-    char* puerto_memoria = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
+    char* ip_memoria = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
+    char* puerto_memoria = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     fd_kernel_memory = crear_conexion(ip_memoria, puerto_memoria);
     
     
@@ -36,8 +36,8 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
     }
 
     // 2. Conexión a Kernel Scheduler
-    char* ip_kernel = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
-    char* puerto_kernel = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
+    char* ip_kernel = config_get_string_value(config, "IP_ESCUCHA_KERNEL_SCHEDULER");
+    char* puerto_kernel = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_SCHEDULER");
     fd_kernel_scheduler = crear_conexion(ip_kernel, puerto_kernel);
     
     if (fd_kernel_scheduler != -1) {
@@ -57,8 +57,8 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
     }
 
     // 3. Conexión a Memory Stick
-    char* ip_stick = config_get_string_value(config, "IP_STICK");
-    char* puerto_stick = config_get_string_value(config, "PUERTO_STICK");
+    char* ip_stick = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_1");
+    char* puerto_stick = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_1");
     fd_memory_stick = crear_conexion(ip_stick, puerto_stick);
     
     if (fd_memory_stick != -1) {

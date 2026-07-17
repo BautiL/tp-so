@@ -7,8 +7,8 @@ void conectarse_a_KernelMemory(t_config* config, t_log* logger){
     char* ip_kernelMemory, *puerto_kernelMemory;
 
     //Busco ip y puerto en el archivo .config
-    ip_kernelMemory = config_get_string_value(config, "IP_KERNEL_MEMORY");
-    puerto_kernelMemory = config_get_string_value(config,"PUERTO_KERNEL_MEMORY");
+    ip_kernelMemory = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
+    puerto_kernelMemory = config_get_string_value(config,"PUERTO_ESCUCHA_KERNEL_MEMORY");
 
     //Inicio conexion en ese ip y puerto
     fd_cliente_KernelMemory = crear_conexion(ip_kernelMemory, puerto_kernelMemory);

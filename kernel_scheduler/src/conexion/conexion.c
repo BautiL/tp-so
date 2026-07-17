@@ -501,8 +501,8 @@ void* escuchar_kernel_memory(void* arg){
 }
 
 void conectarse_a_KernelMemory(t_config* config){
-    char *ip_kernel_Memory = config_get_string_value(config,"IP_KERNEL_MEMORY");
-    char *puerto_kernel_Memory =config_get_string_value(config,"PUERTO_KERNEL_MEMORY");
+    char *ip_kernel_Memory = config_get_string_value(config,"IP_ESCUCHA_KERNEL_MEMORY");
+    char *puerto_kernel_Memory =config_get_string_value(config,"PUERTO_ESCUCHA_KERNEL_MEMORY");
 
     fd_cliente_kernel_Memory = crear_conexion(ip_kernel_Memory,puerto_kernel_Memory);
     if (fd_cliente_kernel_Memory == -1)
@@ -531,8 +531,8 @@ void conectarse_a_KernelMemory(t_config* config){
 // ===================== Servidor del Kernel =====================
 void iniciar_servidor_Kernel(t_config* config){
     //Busco ip y puerto de escucha
-    char *ip = config_get_string_value(config, "IP_ESCUCHA");
-    char *puerto = config_get_string_value(config, "PUERTO_ESCUCHA");
+    char *ip = config_get_string_value(config, "IP_ESCUCHA_KERNEL_SCHEDULER");
+    char *puerto = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_SCHEDULER");
     //inicio servidor en ese ip y en ese puerto 
     fd_servidor_kernel = iniciar_servidor(ip, puerto);
     //compruebo que se halla iniciado correctamente

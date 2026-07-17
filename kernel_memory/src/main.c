@@ -21,7 +21,7 @@ int main(int argc, char* argv[]) {
     inicializar_estructuras_memoria(archivo_config);
 
     // 2. Levantar el servidor
-    char* puerto_escucha = config_get_string_value(archivo_config, "PUERTO_ESCUCHA");
+    char* puerto_escucha = config_get_string_value(archivo_config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
 
     // 3. Pasar el control a nuestra nueva abstracción
