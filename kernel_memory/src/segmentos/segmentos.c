@@ -274,7 +274,7 @@ void eliminar_segmento(uint32_t pid, uint32_t sid){
     // ¡LA LLAMAMOS ACÁ! Ni bien se marca libre, nos fijamos si se puede fusionar
     consolidar_huecos(); 
     
-    dictionary_remove(proceso->contexto->tabla_segmentos, key);
+    dictionary_remove_and_destroy(proceso->contexto->tabla_segmentos, key, free);
     
     free(key);
 }

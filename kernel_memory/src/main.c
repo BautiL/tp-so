@@ -19,15 +19,9 @@ int main(int argc, char* argv[]) {
     // 1. Inicialización
     iniciar_logger();
     inicializar_estructuras_memoria(archivo_config);
-    t_config* config = config_create("src/kernel_memory.config");
-
-    if (config == NULL) {
-        log_error(logger, "Error al cargar configuración");
-        return EXIT_FAILURE;
-    }
 
     // 2. Levantar el servidor
-    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+    char* puerto_escucha = config_get_string_value(archivo_config, "PUERTO_ESCUCHA");
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
 
     // 3. Pasar el control a nuestra nueva abstracción
@@ -37,7 +31,7 @@ int main(int argc, char* argv[]) {
     // 4. Limpieza (Si por algún motivo el loop se rompe y llega hasta acá)
     log_destroy(logger);
     destruir_estructuras_memoria();
-    config_destroy(config);
+    config_destroy(archivo_config);
     
     return EXIT_SUCCESS;
 }

@@ -188,6 +188,10 @@ while (1) {
             }
 
             log_info(logger, "Desalojando PID: %d", pcb_actual->pid);
+            if (pcb_actual->tabla_segmentos != NULL) {
+                list_destroy_and_destroy_elements(pcb_actual->tabla_segmentos, free);
+            }
+
             free(pcb_actual);
             pcb_actual = NULL;
         }

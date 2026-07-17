@@ -388,7 +388,6 @@ void aumentar_pc() {
 
 void noop() {
     log_info(logger, "## PID: %d - Ejecutando: %s", pcb_actual->pid, "NOOP");
-    sleep(1); // tiene que ser una cantidad en milisegundos, no un segundo entero
     aumentar_pc();
 }
 

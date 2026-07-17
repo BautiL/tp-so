@@ -2,6 +2,7 @@
 #include <commons/log.h>
 #include "estructuras.h"
 #include "../logger/logger.h"
+#include "procesos/procesos.h"
 
 t_kernel_memory* memoria;
 t_kernel_memory_config* memoria_config;
@@ -42,9 +43,66 @@ void inicializar_estructuras_memoria(t_config* archivo_config){
     memoria_config->scripts_basepath = config_get_string_value(archivo_config, "SCRIPTS_BASEPATH");
 }
 
-void destruir_estructuras_memoria(){
-    //TODO
-    free(memoria);
+void destruir_proceso_remanente(void* elemento) {
+    t_proceso* p = (t_proceso*) elemento;
+    
+    // Limpiamos las instrucciones
+    if(p->instrucciones != NULL) {
+        list_destroy_and_destroy_elements(p->instrucciones, free);
+    }
+    
+    // Limpiamos los segmentos del contexto
+    if(p->contexto != NULL) {
+        if(p->contexto->tabla_segmentos != NULL) {
+            dictionary_destroy_and_destroy_elements(p->contexto->tabla_segmentos, free);
+        }
+        free(p->contexto);
+    }
+    
+    // Liberamos el path
+    if(p->path_codigo != NULL) {
+        free(p->path_codigo);
+    }
+    
+    free(p);
+}
+
+void destruir_estructuras_memoria() {
+    // 1. Destruir el semáforo
+    sem_destroy(&sem_escritura_ms);
+
+    // 2. Liberar las colecciones internas de 'memoria'
+    // (Usamos la función auxiliar destruir_proceso_remanente para limpiar a fondo los PCBs)
+    if (memoria->procesos != NULL) {
+        dictionary_destroy_and_destroy_elements(memoria->procesos, destruir_proceso_remanente);
+    }
+
+    // Esto destruye la lista y le hace free() al 'bloque_inicial' y cualquier otro hueco
+    if (memoria->bloques_memoria != NULL) {
+        list_destroy_and_destroy_elements(memoria->bloques_memoria, free);
+    }
+
+    // Asumiendo que adentro guardas punteros (mallocs) a memory sticks y lecturas
+    if (memoria->memory_sticks != NULL) {
+        list_destroy_and_destroy_elements(memoria->memory_sticks, free);
+    }
+
+    if (memoria->lecturas_pendientes != NULL) {
+        dictionary_destroy_and_destroy_elements(memoria->lecturas_pendientes, free);
+    }
+
+    // 3. Liberar las estructuras principales instanciadas con malloc
+    if (memoria != NULL) {
+        free(memoria);
+    }
+
+    if (swap != NULL) {
+        free(swap);
+    }
+
+    if (memoria_config != NULL) {
+        free(memoria_config);
+    }
 }
 
 /*

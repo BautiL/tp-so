@@ -77,7 +77,7 @@ void agregar_segmento(t_segmento* nuevo_segmento){
 
     char* key = string_itoa(nuevo_segmento->sid);
     dictionary_put(proceso->contexto->tabla_segmentos, key, nuevo_segmento);
-
+    free(key);
 }
 
 void actualizar_base_segmento(uint32_t pid, uint32_t id_segmento, uint32_t nueva_base){
@@ -111,15 +111,12 @@ t_proceso* buscar_proceso(uint32_t pid) {
 void crear_proceso(uint32_t pid, int length, char* path) {
     char* path_real;
 
-    // 1. Limpiamos basura invisible (\n, \r de Windows, espacios)
     string_trim(&path);
 
-    // 2. Evaluamos qué tipo de ruta nos mandaron
     if (string_starts_with(path, "/")) {
-        // Es una ruta absoluta (Ej: el PID 0 inicial)
-        path_real = path;
+        // Hacemos una copia independiente para que el free() del final sea seguro
+        path_real = string_duplicate(path); 
     } else {
-        // Es un nombre corto (Ej: el PID 1 desde INIT_PROC)
         log_info(logger, "DEBUG RUTAS: Path antes de string format: [%s]", path);
         char* path_base = memoria_config->scripts_basepath; 
         path_real = string_from_format("%s/%s", path_base, path);
@@ -127,23 +124,25 @@ void crear_proceso(uint32_t pid, int length, char* path) {
 
     log_info(logger, "DEBUG RUTAS: Creando PID: %d - Abriendo archivo en: [%s]", pid, path_real);
 
-    // 3. Creamos las estructuras administrativas
     t_proceso* proceso = calloc(1, sizeof(t_proceso));
     t_contexto* contexto = calloc(1, sizeof(t_contexto));
     
-    // ¡VITAL! Inicializamos el diccionario para evitar segfaults en el EXIT
     contexto->tabla_segmentos = dictionary_create();
 
     proceso->pid = pid;
+    
+    // El struct proceso se adueña del string 'path' original ya trimeado
     proceso->path_codigo = path; 
+    
     proceso->contexto = contexto;
     proceso->suspendido = false;
     
-    // 4. ¡PASAMOS EL PATH_REAL PARA QUE ENCUENTRE EL ARCHIVO!
     proceso->instrucciones = obtener_instrucciones(path_real);
 
-    // 5. Limpieza y registro final
-    free(path_real); 
+    // Como path_real ahora siempre es una asignación nueva (duplicate o format),
+    // este free es 100% seguro y no te va a borrar 'path'.
+    free(path_real);
+    
     registrar_proceso(proceso);
 }
 
@@ -175,7 +174,7 @@ void finalizar_proceso(uint32_t pid){
     list_destroy_and_destroy_elements(proceso->instrucciones, free);
 
     // Liberamos el path que habíamos guardado al crear el proceso
-    //free(proceso->path_codigo);
+    free(proceso->path_codigo);
 
     // 3. Remover del diccionario de forma segura (sin fugas de itoa)
     char* pid_str = string_itoa(pid);

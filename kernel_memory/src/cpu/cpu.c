@@ -195,12 +195,14 @@ void atender_cpu(int socket_cpu){
                 int pid;
                 extraer_de_buffer(buffer, &pid, sizeof(int));
                 enviar_contexto(socket_cpu, pid);
+                eliminar_buffer(buffer);
                 break;
             }
 
             case ACTUALIZAR_CONTEXTO: {
                 t_buffer* buffer = recibir_buffer(socket_cpu);
                 actualizar_contexto(socket_cpu, buffer);
+                eliminar_buffer(buffer);
                 break;
             }
 
@@ -209,6 +211,7 @@ void atender_cpu(int socket_cpu){
                 int direccion_fisica;
                 extraer_de_buffer(buffer, &direccion_fisica, sizeof(uint32_t));
                 enviar_info_ms(socket_cpu, direccion_fisica);
+                eliminar_buffer(buffer);
                 break;
             }
 
