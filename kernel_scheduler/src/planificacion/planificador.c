@@ -45,6 +45,7 @@ t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->estado = NEW;
     pcb->suspension_cancelada = false;
     pcb->esperando_memoria = false;
+    pthread_mutex_init(&(pcb->mutex_pcb), NULL);
     return pcb;
 }
 
@@ -60,10 +61,13 @@ void* planificador_largo_plazo(void* arg){
     (void)arg;
     while(1){
         sem_wait(&procesosEnNew);
+        pthread_mutex_lock(&mutex_bsod);
         if (bsod_activado)
         {
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
         pthread_mutex_lock(&mutex_new);
         t_pcb* pcb = list_get(estado_new->procesos,0);
         pthread_mutex_unlock(&mutex_new);
@@ -134,8 +138,12 @@ void* planificador_mediano_plazo(void* arg) {
     while (1) {
         // Esperar que haya memoria disponible
         sem_wait(&sem_memoria_disponible);
-
-        if (bsod_activado) break;
+        pthread_mutex_lock(&mutex_bsod);
+        if (bsod_activado){ 
+            pthread_mutex_unlock(&mutex_bsod);
+            break;
+        }
+        pthread_mutex_unlock(&mutex_bsod);
 
         // Verificar si hay algo que desuspender antes de intentar
         pthread_mutex_lock(&mutex_suspend_ready);
@@ -292,24 +300,31 @@ void* planificador_corto_plazo(void* arg){
     (void)arg;
 
     while(1){
-        
+        pthread_mutex_lock(&mutex_compactacion);
         if (compactacion_activada)
         {
+            pthread_mutex_unlock(&mutex_compactacion);
             sem_wait(&sem_fin_compactacion);
             continue;
         }
+        pthread_mutex_unlock(&mutex_compactacion);
 
         sem_wait(&procesosEnReady);
 
+        pthread_mutex_lock(&mutex_bsod);
         if(bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
 
         sem_wait(&cpus_libres);
-
+        pthread_mutex_lock(&mutex_bsod);
         if(bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
 
         t_pcb* pcb = seleccionar_siguiente_proceso();
 
@@ -340,8 +355,10 @@ void* planificador_corto_plazo(void* arg){
 
         mover_ready_a_exec(pcb);
 
+        pthread_mutex_lock(&mutex_cpus);
         cpu->pid_ejecutando = pcb->pid;
         cpu->rafaga_id++;
+        pthread_mutex_unlock(&mutex_cpus);
 
         enviar_proceso_a_cpu(cpu->socket,pcb);
 

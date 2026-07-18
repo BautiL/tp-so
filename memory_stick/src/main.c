@@ -10,6 +10,7 @@
 
 t_log* logger_stick;
 void* espacio_memoria;
+pthread_mutex_t mutex_espacio_memoria = PTHREAD_MUTEX_INITIALIZER;
 
 void atender_peticion_cpu(int socket_cliente, t_log* logger) {
     op_code cod_op = recibir_operacion(socket_cliente);

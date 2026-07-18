@@ -18,12 +18,16 @@ void recibir_info(int socket_swap) {
     swap->tamanio_bloque_swap = extraer_uint32_del_buffer(buffer);
     eliminar_buffer(buffer);
 
+    pthread_mutex_lock(&mutex_procesos_memoria);
+
     uint32_t cantidad_bloques = swap->tamanio_total_swap / swap->tamanio_bloque_swap;
     swap->cantidad_bloques = cantidad_bloques; 
 
     size_t bytes_bitmap = (cantidad_bloques / 8) + (cantidad_bloques % 8 != 0 ? 1 : 0);
     void* puntero_bitmap = calloc(1, bytes_bitmap);
     swap->bitmap_swap = bitarray_create_with_mode(puntero_bitmap, bytes_bitmap, MSB_FIRST);
+
+    pthread_mutex_unlock(&mutex_procesos_memoria);
 
     log_info(logger, "SWAP conectado. Tamaño total: %u bytes | Bloques: %u", 
              swap->tamanio_total_swap, cantidad_bloques);

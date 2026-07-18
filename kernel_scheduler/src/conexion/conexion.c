@@ -27,7 +27,9 @@ void inicializar_listas_y_semaforos_auxiliares_de_conexion(){
 //envio
 void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
     t_paquete* paquete = crear_paquete(EJECUTAR_PROCESO);
+    pthread_mutex_lock(&(pcb->mutex_pcb));
     agregar_a_paquete(paquete, &pcb->pid, sizeof(int));
+    pthread_mutex_unlock(&(pcb->mutex_pcb));
     enviar_paquete(paquete, cpu_socket);
     eliminar_paquete(paquete);
 
@@ -153,8 +155,9 @@ static void finalizar_syscall_no_bloqueante()
     {
         syscalls_no_bloqueantes_en_curso--;
     }
-
+    pthread_mutex_lock(&mutex_compactacion);
     bool hay_compactacion =compactacion_activada && syscalls_no_bloqueantes_en_curso == 0 && !desalojos_enviados;
+    pthread_mutex_unlock(&mutex_compactacion);
 
     if(hay_compactacion)
     {
@@ -211,10 +214,13 @@ t_pcb* remover_pcb_por_pid(t_list* lista, int pid)
     for(int i = 0; i < list_size(lista); i++)
     {
         t_pcb* pcb = list_get(lista, i);
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         if(pcb->pid == pid)
         {
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             return list_remove(lista, i);
         }
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
     }
     return NULL;
 }
@@ -229,7 +235,9 @@ void* escuchar_kernel_memory(void* arg){
         }
         switch(cod_op){
             case MEMORIA_CORRUPTA:{
+                pthread_mutex_lock(&mutex_bsod);
                 bsod_activado = true;
+                pthread_mutex_unlock(&mutex_bsod);
                 manejar_bsod();
                 break;
             }
@@ -259,8 +267,10 @@ void* escuchar_kernel_memory(void* arg){
                     agregar_a_paquete(paquete, &pid, sizeof(int));
                     agregar_a_paquete(paquete, &cantidad_bytes, sizeof(int));
                     agregar_a_paquete(paquete, texto, cantidad_bytes);
-
+                    
+                    pthread_mutex_lock(&(pcb->mutex_pcb));
                     enviar_paquete(paquete, pcb->socket_io_asignada);
+                    pthread_mutex_unlock(&(pcb->mutex_pcb));
                     eliminar_paquete(paquete);
                 } else {
                     log_warning(logger, "Recibido LECTURA_OK pero el PID %d no está bloqueado ni suspendido.", pid);
@@ -297,7 +307,7 @@ void* escuchar_kernel_memory(void* arg){
             uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
             eliminar_buffer(buffer);
 
-            t_pcb* pcb = buscar_pcb_por_pid(pid_en_desuspension, estado_suspend_ready);
+            t_pcb* pcb = buscar_pcb_por_pid(pid_recibido, estado_suspend_ready);
 
             if(pcb != NULL){
                 mover_suspend_ready_a_ready(pcb);
@@ -349,7 +359,9 @@ void* escuchar_kernel_memory(void* arg){
             break;
             }
             case COMPACTACION_FINALIZADA:{
+                pthread_mutex_lock(&mutex_compactacion);
                 compactacion_activada = false;
+                pthread_mutex_unlock(&mutex_compactacion);
                 confirmacion_compactacion_enviada = false;
 
                 pthread_mutex_lock(&mutex_compactacion);
@@ -424,12 +436,15 @@ void* escuchar_kernel_memory(void* arg){
 
                 t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
                 if (pcb != NULL){
+                    pthread_mutex_lock(&(pcb->mutex_pcb));
                     pcb->esperando_memoria = false;
+                    pthread_mutex_unlock(&(pcb->mutex_pcb));
                     t_cpu* cpu = buscar_cpu_reservada_para_pid(pid);
-
+                    pthread_mutex_lock(&mutex_compactacion);
                 if (cpu == NULL){
                     mover_exec_a_ready(pcb);
                 } else if (compactacion_activada){
+                    pthread_mutex_unlock(&mutex_compactacion);
                 // se disparó otra compactación mientras esperábamos: se
                 // pierde el "asiento" reservado, vuelve a la cola
                 pthread_mutex_lock(&mutex_cpus);
@@ -438,11 +453,16 @@ void* escuchar_kernel_memory(void* arg){
                 pthread_mutex_unlock(&mutex_cpus);
                 mover_de_exec_al_principio_de_la_cola_ready(pcb);
             } else {
+                pthread_mutex_unlock(&mutex_compactacion);
             reanudar_en_cpu_reservada(cpu, pcb);
             }
             } else {
                 pcb = buscar_pcb_ready_por_pid(pid);
-            if (pcb != NULL) pcb->esperando_memoria = false;
+                if (pcb != NULL) {
+                    pthread_mutex_lock(&(pcb->mutex_pcb));
+                    pcb->esperando_memoria = false;
+                    pthread_mutex_unlock(&(pcb->mutex_pcb));
+                }
             }
             break;
         }
@@ -456,7 +476,9 @@ void* escuchar_kernel_memory(void* arg){
                 if(pcb == NULL) pcb = buscar_pcb_ready_por_pid(pid);
                 if(pcb == NULL) break;
 
+                pthread_mutex_lock(&(pcb->mutex_pcb));
                 pcb->esperando_memoria = false;
+                pthread_mutex_unlock(&(pcb->mutex_pcb));
                 log_error(logger, "## (%d) Out of Memory - Enviando a EXIT", pid);
 
                 t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
@@ -589,21 +611,40 @@ static void handle_handshake_io(int socket_cliente){
 
 static void handle_fin_io(int socket_cliente){
     t_buffer* buffer = recibir_buffer(socket_cliente);
-            int pid;
-            extraer_de_buffer(buffer, &pid, sizeof(int));
-            
-            //Buscar el pcb bloqueado
-            t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+    int pid;
+    extraer_de_buffer(buffer, &pid, sizeof(int));
 
-            if (pcb == NULL)
-            {
-                log_error(logger, "No se encontro el pcb para el pid %d", pid);
-                eliminar_buffer(buffer);
-                return;
-            }
-            manejar_fin_io(pcb, socket_cliente, buffer);
-            eliminar_buffer(buffer);
+    t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+
+    if (pcb == NULL) {
+        pcb = buscar_pcb_por_pid(pid, estado_suspend_block);
+    }
+
+    if (pcb == NULL) {
+        // El proceso ya no está BLOCK ni SUSP_BLOCK: probablemente ya se
+        // desuspendió antes de que terminara la IO real. Igual tenemos que
+        // liberar el recurso de IO, si no queda marcado como ocupado para
+        // siempre y frena a los próximos procesos que pidan este tipo de IO.
+        log_warning(logger, "IO_FINALIZO tardío del PID %d (ya no está bloqueado). Liberando IO %d de todas formas.", pid, socket_cliente);
+
+        // Buscamos en las 3 listas de IO cuál es la que tiene este socket
+        t_io* io = buscar_io_por_socket(lista_io_stdin, socket_cliente);
+        tipo_io tipo = IO_STDIN;
+        if (io == NULL) { io = buscar_io_por_socket(lista_io_stdout, socket_cliente); tipo = IO_STDOUT; }
+        if (io == NULL) { io = buscar_io_por_socket(lista_io_sleep, socket_cliente); tipo = IO_SLEEP; }
+
+        if (io != NULL) {
+            liberar_io(tipo, socket_cliente);
+        }
+
+        eliminar_buffer(buffer);
+        return;
+    }
+
+    manejar_fin_io(pcb, socket_cliente, buffer);
+    eliminar_buffer(buffer);
 }
+
 
 static void handle_handshake_cpu(int socket_cliente){
     int handshakeCpu = 1, id;
@@ -758,14 +799,18 @@ static void handle_syscall(int socket_cliente){
         extraer_de_buffer(buffer, &tamanio, sizeof(int));
         eliminar_buffer(buffer);
 
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->esperando_memoria = true;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         // La reservamos y la "liberamos": cuenta como libre para poder
         // confirmar la compactación, pero el scheduler la salteará
         // por el flag esperando_syscall_no_bloqueante.
         reservar_cpu_para_syscall_larga(cpu, pid);
 
+        pthread_mutex_lock(&mutex_compactacion);
         if (compactacion_activada) {
+            pthread_mutex_unlock(&mutex_compactacion);
             // Ya hay compactación en curso disparada por OTRO proceso:
             // holdeamos este mem_alloc, no lo mandamos a Memoria todavía.
             t_mem_alloc_pendiente* pendiente = malloc(sizeof(t_mem_alloc_pendiente));
@@ -780,7 +825,7 @@ static void handle_syscall(int socket_cliente){
             log_info(logger, "## (%d) MEM_ALLOC holdeado: compactación en curso", pid);
         break;
     }
-
+    pthread_mutex_unlock(&mutex_compactacion);
     t_paquete* a_enviar = crear_paquete(CREAR_SEGMENTO);
     agregar_a_paquete(a_enviar, &pid, sizeof(int));
     agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
@@ -799,12 +844,18 @@ static void handle_syscall(int socket_cliente){
         agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
 
         enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
+
+        sem_post(&sem_memoria_disponible);
         
         if(buscar_cpu_por_socket(socket_cliente) == NULL){
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             mover_exec_a_ready(pcb);
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
         }
         else {
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             enviar_proceso_a_cpu(socket_cliente, pcb);
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
         }
 
         eliminar_paquete(a_enviar);
@@ -816,9 +867,11 @@ static void handle_syscall(int socket_cliente){
         int milisegundos;
         extraer_de_buffer(buffer, &milisegundos, sizeof(int));
         
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->milisegundos = milisegundos;
         pcb->tipo_de_io = IO_SLEEP;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         mover_exec_a_block(pcb);
 
@@ -833,10 +886,12 @@ static void handle_syscall(int socket_cliente){
         extraer_de_buffer(buffer,&direccion,sizeof(uint32_t));
         extraer_de_buffer(buffer,&cantidadBytes,sizeof(int));
 
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->cantidad_de_Bytes = cantidadBytes;
         pcb->registro_direccion_logica = direccion;
         pcb->tipo_de_io = IO_STDIN;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         mover_exec_a_block(pcb);
 
@@ -851,10 +906,12 @@ static void handle_syscall(int socket_cliente){
         extraer_de_buffer(buffer, &direccion, sizeof(uint32_t));
         extraer_de_buffer(buffer, &cantidadBytes, sizeof(int));
 
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->cantidad_de_Bytes = cantidadBytes;
         pcb->registro_direccion_logica = direccion;
         pcb->tipo_de_io = IO_STDOUT;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         mover_exec_a_block(pcb);
         liberar_cpu(socket_cliente);
@@ -899,7 +956,11 @@ void *atender_cliente(void* args){
     free(args);
 
     while(1){
-        if (bsod_activado){break;}
+        pthread_mutex_lock(&mutex_bsod);
+        if (bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
+            break;}
+        pthread_mutex_unlock(&mutex_bsod);
 
         op_code cod_op;
 

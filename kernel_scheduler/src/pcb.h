@@ -38,6 +38,7 @@ typedef struct {
     estado_proceso  estado;
     bool            suspension_cancelada;
     bool            esperando_memoria;
+    pthread_mutex_t mutex_pcb;
 } t_pcb;
 
 #endif

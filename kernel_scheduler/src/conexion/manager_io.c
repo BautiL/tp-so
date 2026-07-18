@@ -60,6 +60,7 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
 //HELPER
 
 static void limpiarPcb(t_pcb *pcb){
+    pthread_mutex_lock(&(pcb->mutex_pcb));
     free(pcb->cadena_Bytes); 
     pcb->cadena_Bytes= NULL;
     pcb->registro_direccion_logica = 0;
@@ -68,6 +69,7 @@ static void limpiarPcb(t_pcb *pcb){
     pcb->tipo_de_io = IO_NINGUNA;
     pcb->estado_de_bloqueo = NO_BLOCK;
     pcb->socket_io_asignada = -1;
+    pthread_mutex_unlock(&(pcb->mutex_pcb));
 }
 
 void finalizar_io_pcb(t_pcb* pcb)
@@ -190,9 +192,12 @@ void* gestionar_io(void* arg){
     t_list* lista_io = obtener_lista_io(tipo);
 
     while(1){
+        pthread_mutex_lock(&mutex_bsod);
         if(bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
         
         if (tipo == IO_SLEEP) {
             sem_wait(&procesosBlockeadosPorIO_Sleep);
@@ -229,20 +234,26 @@ void* gestionar_io(void* arg){
         switch (tipo)
         {
         case IO_SLEEP:
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             agregar_a_paquete(a_enviar, &(pcb->milisegundos), sizeof(int));
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             enviar_paquete(a_enviar,io->socket);
             eliminar_paquete(a_enviar);
             break;
         case IO_STDIN:
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             agregar_a_paquete(a_enviar, &(pcb->cantidad_de_Bytes), sizeof(int));
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             enviar_paquete(a_enviar, io->socket);
             eliminar_paquete(a_enviar);
             break;
         case IO_STDOUT:
             t_paquete* memoria= crear_paquete(LECTURA_MEMORIA);
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             agregar_a_paquete(memoria, &(pcb->pid), sizeof(int)); //[pid][direccion][cantidadBytes]
             agregar_a_paquete(memoria,&(pcb->registro_direccion_logica), sizeof(uint32_t));
             agregar_a_paquete(memoria, &(pcb->cantidad_de_Bytes), sizeof(int));
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             enviar_paquete(memoria, fd_cliente_kernel_Memory);
             
             eliminar_paquete(memoria);

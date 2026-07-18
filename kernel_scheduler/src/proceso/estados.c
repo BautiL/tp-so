@@ -112,13 +112,16 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
     if (proceso == NULL || cola_origen == NULL || cola_destino == NULL){
         return;
     }
-    pthread_mutex_t* mutex_origen = obtener_mutex_de_estado(cola_origen->estado);
+    pthread_mutex_lock(&(proceso->mutex_pcb));
 
+    pthread_mutex_t* mutex_origen = obtener_mutex_de_estado(cola_origen->estado);
     pthread_mutex_t* mutex_destino = obtener_mutex_de_estado(cola_destino->estado);
 
     if (mutex_origen == NULL || mutex_destino == NULL) {
+        pthread_mutex_unlock(&(proceso->mutex_pcb));   // <-- agregar esto
         return;
     }
+
 
     //Sacamos el proceso de la cola origen
     pthread_mutex_lock(mutex_origen);
@@ -153,6 +156,7 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
         list_add(cola_destino->procesos,proceso);
      }
     pthread_mutex_unlock(mutex_destino);
+    pthread_mutex_unlock(&(proceso->mutex_pcb));
     log_info(logger, "## (%d) Pasa del estado %s al estado %s",proceso->pid, estado_a_string(cola_origen->estado), estado_a_string(cola_destino->estado));
 }
 
@@ -303,8 +307,9 @@ static void* temporizador_suspension(void* arg)
 
     bool suspender = false;
 
+    pthread_mutex_lock(&(pcb->mutex_pcb));
     pthread_mutex_lock(&mutex_block);
-
+    
     // Si sigue bloqueado en el mismo ciclo y no fue cancelado, se suspende
     // sin excepciones (SLEEP, MUTEX, STDIN o STDOUT). Con direcciones lógicas,
     // la traducción a física se resuelve en Kernel Memory recién en el momento
@@ -317,7 +322,8 @@ static void* temporizador_suspension(void* arg)
     }
 
     pthread_mutex_unlock(&mutex_block);
-
+    pthread_mutex_unlock(&(pcb->mutex_pcb));
+    
     if(suspender)
     {
         log_info(logger,"## (%d) Pasa del estado BLOCK al estado SUSP_BLOCK", pcb->pid);
@@ -345,11 +351,13 @@ void iniciar_timer_suspension(t_pcb* pcb, int ciclo)
 }
 
 void mover_exec_a_block(t_pcb* proceso) {
+    pthread_mutex_lock(&(proceso->mutex_pcb));
     proceso->suspension_cancelada = false;
     proceso->ciclo_bloqueo++;
     int mi_ciclo = proceso->ciclo_bloqueo;
+    pthread_mutex_unlock(&(proceso->mutex_pcb));
     mover_proceso(proceso, estado_exec, estado_block);
-    
+
     iniciar_timer_suspension(proceso, mi_ciclo);
 
     // Postear el semáforo correcto según el motivo de bloqueo
@@ -490,18 +498,20 @@ void mover_todos_a_exit(t_estado* estado){
 //HELPERS
 
 t_pcb* buscar_pcb_por_pid(int pid, t_estado* estado){
+    pthread_mutex_t* mutex = obtener_mutex_de_estado(estado->estado);
     t_pcb* pcb = NULL;
-    for(int i = 0; i < list_size(estado->procesos); i++){
-        t_pcb* actual =list_get(estado->procesos,i);
 
-        if(actual == NULL){
-            continue;
-        }
-        if(actual->pid == pid){
+    if (mutex != NULL) pthread_mutex_lock(mutex);
+
+    for(int i = 0; i < list_size(estado->procesos); i++){
+        t_pcb* actual = list_get(estado->procesos, i);
+        if(actual != NULL && actual->pid == pid){
             pcb = actual;
             break;
         }
     }
+
+    if (mutex != NULL) pthread_mutex_unlock(mutex);
     return pcb;
 }
 

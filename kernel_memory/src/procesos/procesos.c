@@ -251,18 +251,16 @@ void des_suspender_proceso(uint32_t pid) {
 
             restaurar_segmento_desde_swap(segmento);
 
-            t_paquete* p_ok = crear_paquete(DESUSPENSION_OK);
-            agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
-            enviar_paquete(p_ok, memoria->fd_scheduler);
-            eliminar_paquete(p_ok);
+            
         }
     }
     
     list_destroy(lista_segmentos);
 
-    log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
     t_paquete* p_ok = crear_paquete(DESUSPENSION_OK);
     agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
     enviar_paquete(p_ok, memoria->fd_scheduler);
     eliminar_paquete(p_ok);
+
+    log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
 }

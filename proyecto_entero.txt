@@ -9,8 +9,13 @@ t_kernel_memory* memoria;
 t_kernel_memory_config* memoria_config;
 t_swap* swap;
 sem_t sem_escritura_ms;
+pthread_mutex_t mutex_procesos_memoria;
 
 void inicializar_estructuras_memoria(t_config* archivo_config){
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&mutex_procesos_memoria, &attr);
     memoria = malloc(sizeof(t_kernel_memory));
     swap = malloc(sizeof(t_swap));
     sem_init(&sem_escritura_ms, 0, 0);
@@ -69,21 +74,16 @@ void destruir_proceso_remanente(void* elemento) {
 }
 
 void destruir_estructuras_memoria() {
-    // 1. Destruir el semáforo
     sem_destroy(&sem_escritura_ms);
 
-    // 2. Liberar las colecciones internas de 'memoria'
-    // (Usamos la función auxiliar destruir_proceso_remanente para limpiar a fondo los PCBs)
     if (memoria->procesos != NULL) {
         dictionary_destroy_and_destroy_elements(memoria->procesos, destruir_proceso_remanente);
     }
 
-    // Esto destruye la lista y le hace free() al 'bloque_inicial' y cualquier otro hueco
     if (memoria->bloques_memoria != NULL) {
         list_destroy_and_destroy_elements(memoria->bloques_memoria, free);
     }
 
-    // Asumiendo que adentro guardas punteros (mallocs) a memory sticks y lecturas
     if (memoria->memory_sticks != NULL) {
         list_destroy_and_destroy_elements(memoria->memory_sticks, free);
     }
@@ -92,7 +92,6 @@ void destruir_estructuras_memoria() {
         dictionary_destroy_and_destroy_elements(memoria->lecturas_pendientes, free);
     }
 
-    // 3. Liberar las estructuras principales instanciadas con malloc
     if (memoria != NULL) {
         free(memoria);
     }
@@ -105,12 +104,6 @@ void destruir_estructuras_memoria() {
         free(memoria_config);
     }
 }
-
-/*
-t_bloque_memoria* actualizar_bloque_memoria(t_bloque_memoria* actualizar_bloque){
-
-}
-*/
 
 t_bloque_memoria* crear_bloque_memoria(uint32_t base, uint32_t tamanio){
     t_bloque_memoria* nuevo_bloque = malloc(sizeof(t_bloque_memoria));
@@ -166,7 +159,6 @@ void marcar_bloque_libre(uint32_t pid, uint32_t sid) {
     for (int i = 0; i < list_size(memoria->bloques_memoria); i++) {
         t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
         
-        // Buscamos el bloque exacto de ese proceso
         if (bloque->pid == pid && bloque->sid == sid && !bloque->libre) {
             bloque->libre = true;
             bloque->pid = -1;
@@ -225,33 +217,6 @@ typedef struct {
     pthread_mutex_t mutex;
 } t_lectura_pendiente;
 
-/*
-typedef struct {
-    uint32_t pid;
-    char* path;
-    t_list* instrucciones;
-    t_contexto* contexto;
-
-    bool suspendido;
-} t_proceso;
-
-typedef struct {
-    uint32_t pc;
-    uint32_t ax;
-    uint32_t bx;
-    uint32_t cx;
-    uint32_t dx;
-    uint32_t eax;
-    uint32_t ebx;
-    uint32_t ecx;
-    uint32_t edx;
-    uint32_t si;
-    uint32_t di;
-
-    t_list* segmentos;
-} t_contexto;
-*/
-
 typedef struct {
     uint32_t sid;
     uint32_t pid;
@@ -271,18 +236,11 @@ typedef struct {
     uint32_t sid;
 } t_bloque_memoria;
 
-/*
-typedef struct {
-    uint32_t base;
-    uint32_t limite;
-    uint32_t tamanio;
-} t_memory_stick;
-*/
-
 extern t_kernel_memory* memoria;
 extern t_kernel_memory_config* memoria_config;
 extern t_swap* swap;
 extern sem_t sem_escritura_ms;
+extern pthread_mutex_t mutex_procesos_memoria;
 
 void inicializar_estructuras_memoria(t_config* archivo_config);
 void destruir_estructuras_memoria();
@@ -357,44 +315,39 @@ t_bloque_memoria* buscar_hueco_worst_fit(uint32_t tamanio_necesario){
 
 void compactar_memoria() {
     op_code respuesta;
-    // Esperamos que el Scheduler nos confirme que ya desalojó todas las CPUs
+    // esperamos que scheduler nos confirme que ya desalojó todas las CPUs
+    pthread_mutex_unlock(&mutex_procesos_memoria);
     recv(memoria->fd_scheduler, &respuesta, sizeof(op_code), MSG_WAITALL);
+    pthread_mutex_lock(&mutex_procesos_memoria);
 
     uint32_t proxima_base = 0;
     t_list* nueva_lista = list_create();
 
-    // Reubicamos todos los bloques ocupados
+    // reubicamos todos los bloques ocupados
     for(int i = 0; i < list_size(memoria->bloques_memoria); i++){
         t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
 
         if(bloque->libre)
             continue;
 
-        // --- MAGIA FÍSICA: Movimiento de bytes reales ---
-        // Solo hacemos el movimiento si la base realmente va a cambiar
-        // (el primer bloque de la memoria, por ejemplo, capaz no se mueve)
         if (bloque->base != proxima_base) {
             
-            // 1. Leemos los datos desde su Memory Stick actual
+            // 1. leemos los datos desde su Memory Stick actual
             void* datos_segmento = pedir_datos_a_memory_stick(bloque->pid, bloque->base, bloque->tamanio);
             
             if (datos_segmento != NULL) {
-                // 2. Los escribimos en su nuevo destino (proxima_base)
+                // 2. los escribimos en su nueva base
                 escribir_datos_en_memory_stick(proxima_base, datos_segmento, bloque->tamanio);
                 
-                // 3. Liberamos el buffer temporal
+                // 3. liberamos el buffer temporal
                 free(datos_segmento);
             } else {
                 log_error(logger, "Fallo al leer el segmento %d del PID %d durante compactación.", 
                           bloque->sid, bloque->pid);
             }
         }
-        // ------------------------------------------------
-
-        // Actualizamos la metadata administrativa (nuestra lista)
         bloque->base = proxima_base;
 
-        // Actualizamos la tabla de segmentos adentro del contexto del Proceso
         actualizar_base_segmento(bloque->pid, bloque->sid, proxima_base);
 
         proxima_base += bloque->tamanio;
@@ -402,7 +355,6 @@ void compactar_memoria() {
         list_add(nueva_lista, bloque);
     }
 
-    // Crea al final un único hueco libre gigante con todo el espacio que sobró
     if(proxima_base < memoria->tamanio_total){
         t_bloque_memoria* hueco = malloc(sizeof(t_bloque_memoria));
 
@@ -415,21 +367,19 @@ void compactar_memoria() {
         list_add(nueva_lista, hueco);
     }
 
-    // Liberar la lista vieja
     list_destroy(memoria->bloques_memoria);
 
     memoria->bloques_memoria = nueva_lista;
 
     log_info(logger, "Compactación finalizada. Nueva base libre arranca en: %d", proxima_base);
 
-    // Le avisamos al Scheduler que ya puede volver a planificar
     op_code codigo = COMPACTACION_FINALIZADA;
     send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
 }
 
 int obtener_indice(uint32_t nueva_base){
     for(int i = 0; i < list_size(memoria->bloques_memoria); i++){
-        // ¡Cambiamos t_segmento* por t_bloque_memoria*!
+
         t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
 
         if(nueva_base < bloque->base)
@@ -442,7 +392,6 @@ void actualizar_bloques_memoria(t_segmento* nuevo_segmento) {
     int index_hueco = -1;
     t_bloque_memoria* hueco = NULL;
 
-    // 1. Buscamos el hueco exacto (sin depender de funciones externas)
     for(int i = 0; i < list_size(memoria->bloques_memoria); i++) {
         t_bloque_memoria* b = list_get(memoria->bloques_memoria, i);
         if (b->libre && b->base == nuevo_segmento->base && b->tamanio >= nuevo_segmento->tamanio) {
@@ -457,18 +406,15 @@ void actualizar_bloques_memoria(t_segmento* nuevo_segmento) {
         return;
     }
 
-    // Calculamos cuánto espacio va a sobrar ANTES de modificar nada
     int espacio_sobrante = hueco->tamanio - nuevo_segmento->tamanio;
 
-    // 2. Transformamos el hueco actual en el bloque ocupado (reutilizamos el nodo)
     hueco->libre = false;
     hueco->tamanio = nuevo_segmento->tamanio;
     hueco->pid = nuevo_segmento->pid;
     hueco->sid = nuevo_segmento->sid;
 
-    // 3. Si sobró espacio, creamos un hueco nuevo para ese resto y lo insertamos adelante
     if (espacio_sobrante > 0) {
-        t_bloque_memoria* nuevo_hueco = calloc(1, sizeof(t_bloque_memoria)); // Limpio con calloc
+        t_bloque_memoria* nuevo_hueco = calloc(1, sizeof(t_bloque_memoria));
         nuevo_hueco->base = hueco->base + hueco->tamanio;
         nuevo_hueco->tamanio = espacio_sobrante;
         nuevo_hueco->libre = true;
@@ -496,20 +442,16 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
         agregar_a_paquete(p_compactacion, &pid, sizeof(int));
         enviar_paquete(p_compactacion, memoria->fd_scheduler);
         eliminar_paquete(p_compactacion);
-        compactar_memoria(); // Esto pausa y hace el ida y vuelta con el Scheduler
+        compactar_memoria();
         
-        // ¡AHORA SÍ! La compactación terminó. Volvemos a buscar:
         hueco_libre = buscar_hueco(tamanio);
         
-        // 1. EL CHEQUEO OOM: ¿Qué pasa si ni compactando hay lugar?
         if (hueco_libre == NULL) {
             log_error(logger, "Out of Memory (OOM) real para el PID %d. No se pudo crear el segmento.", pid);
             
-            // Liberamos la estructura para no tener fugas de memoria (Memory Leaks)
             free(nuevo_segmento); 
             
-            // Le avisamos al Scheduler que aborte la misión
-            op_code respuesta_error = CREACION_NO; // Usá el OpCode que tengas en tu enum
+            op_code respuesta_error = CREACION_NO;
             t_paquete* a_enviar = crear_paquete(respuesta_error);
             agregar_a_paquete(a_enviar, &pid, sizeof(int));
             enviar_paquete(a_enviar, memoria->fd_scheduler);
@@ -518,14 +460,12 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
         }
     } 
     
-    // 2. ASIGNACIÓN
     nuevo_segmento->base = hueco_libre->base;
     actualizar_bloques_memoria(nuevo_segmento);
     agregar_segmento(nuevo_segmento);
     
-    // 3. ¡EL MENSAJE PERDIDO! Le confirmamos el éxito al Scheduler
     log_info(logger, "Segmento ID %d creado en base %d para PID %d", sid, nuevo_segmento->base, pid);
-    op_code respuesta_ok = CREACION_OK; // Usá el OpCode que tengas en tu enum
+    op_code respuesta_ok = CREACION_OK;
     t_paquete* a_enviar = crear_paquete(respuesta_ok);
     agregar_a_paquete(a_enviar, &pid, sizeof(int));
     enviar_paquete(a_enviar, memoria->fd_scheduler);
@@ -542,15 +482,14 @@ void consolidar_huecos() {
             t_bloque_memoria* actual = list_get(memoria->bloques_memoria, i);
             t_bloque_memoria* siguiente = list_get(memoria->bloques_memoria, i + 1);
 
-            // Si hay dos huecos libres consecutivos... ¡FUSIÓN!
             if(actual->libre && siguiente->libre) {
                 actual->tamanio += siguiente->tamanio;
                 list_remove(memoria->bloques_memoria, i + 1);
-                free(siguiente); // Limpiamos el nodo que sobra
+                free(siguiente);
                 
                 hubo_cambios = true;
                 log_info(logger, "Consolidación: Nuevo hueco en Base %d, Tamaño %d", actual->base, actual->tamanio);
-                break; // Rompemos el for y volvemos a evaluar el while
+                break;
             }
         }
     }
@@ -565,7 +504,6 @@ void eliminar_segmento(uint32_t pid, uint32_t sid){
 
     marcar_bloque_libre(pid, sid);
     
-    // ¡LA LLAMAMOS ACÁ! Ni bien se marca libre, nos fijamos si se puede fusionar
     consolidar_huecos(); 
     
     dictionary_remove_and_destroy(proceso->contexto->tabla_segmentos, key, free);
@@ -587,9 +525,6 @@ t_segmento* buscar_segmento(uint32_t pid, uint32_t sid) {
     return segmento;
 }
 
-// Si el segmento está en SWAP, lo trae a RAM antes de que alguien lo lea/escriba.
-// Reusa la misma lógica de búsqueda de hueco + compactación que ya usás en
-// des_suspender_proceso, pero acotada a UN solo segmento (no al proceso entero).
 bool asegurar_segmento_en_ram(t_segmento* segmento, uint32_t pid) {
     if (!segmento->suspendido) {
         return true; // ya está en RAM, no hay nada que hacer
@@ -628,10 +563,6 @@ bool asegurar_segmento_en_ram(t_segmento* segmento, uint32_t pid) {
     return true;
 }
 
-// Traduce una dirección lógica del proceso a una dirección física real de RAM.
-// Hace lo mismo que la MMU de la CPU (mmu.c), pero corriendo del lado del
-// Kernel Memory y justo antes de usar la dirección, contra la tabla de
-// segmentos ACTUAL (post compactación / post desuspensión).
 bool traducir_direccion_logica(uint32_t pid, uint32_t direccion_logica, uint32_t bytes_a_operar, uint32_t* direccion_fisica_resultado) {
     uint32_t tam_segmento = memoria_config->segment_max_size;
     uint32_t numero_segmento = direccion_logica / tam_segmento;
@@ -707,7 +638,6 @@ void enviar_instruccion(int socket, char* instruccion) {
 
     op_code codigo = SOLICITUD_INSTRUCCION;
 
-    // Solo la cantidad real de caracteres (sin el + 1)
     int size = strlen(instruccion); 
  
     send(socket, &codigo, sizeof(op_code), 0);
@@ -726,7 +656,6 @@ char* obtener_instruccion(uint32_t pid, uint32_t pc) {
     }
 
     // 2. Buscamos la instrucción específica usando el Program Counter como índice
-    // (Asegurate de que el campo se llame 'instrucciones' o cambialo al nombre real de tu lista en t_proceso)
     char* instruccion_real = list_get(proceso->instrucciones, pc);
 
     if (instruccion_real == NULL) {
@@ -734,34 +663,27 @@ char* obtener_instruccion(uint32_t pid, uint32_t pc) {
         return NULL;
     }
 
-    // 3. Devolvemos una COPIA de la instrucción (Clonamos el string)
-    // Esto salva a la instrucción original en la lista, permitiendo que 
-    // manejar_pedido_instruccion le haga un free() tranquilo al paquete enviado.
-    return instruccion_real;
+    // 3. Devolvemos una copia de la instrucción
+    return strdup(instruccion_real);
 }
 
 void manejar_pedido_instruccion(int socket_cpu) {
-    // 1. Consumimos todo el buffer de la red (esto saca el "8" del medio)
     t_buffer* buffer = recibir_buffer(socket_cpu);
 
-    // 2. Extraemos los valores reales
     uint32_t pid;
     uint32_t pc;
     extraer_de_buffer(buffer, &pid, sizeof(uint32_t));
     extraer_de_buffer(buffer, &pc, sizeof(uint32_t));
 
-    // Ahora sí va a decir PID=0 PC=0, PID=0 PC=1, etc.
     log_info(logger, "Pedido instruccion PID=%u PC=%u", pid, pc);
 
     char* instruccion = obtener_instruccion(pid, pc);
 
     enviar_instruccion(socket_cpu, instruccion);
-
+    free(instruccion);
     eliminar_buffer(buffer);
 }
 
-//ARREGLAR
-//yo mando un diccionario y cpu recibe una lista
 void enviar_contexto(int socket_cpu, int pid){
 
     t_proceso* proceso = buscar_proceso(pid);
@@ -787,7 +709,7 @@ void enviar_contexto(int socket_cpu, int pid){
     // 1. Creamos la lista temporal
     t_list* lista_temporal = list_create();
 
-    // 2. Declaramos la función auxiliar ACÁ ADENTRO (Nested Function de GCC)
+    // 2. Declaramos la función auxiliar
     // El iterador del diccionario le va a pasar cada clave y cada segmento a esta función
     void extraer_segmento(char* key, void* value) {
         // Al estar anidada, puede ver y modificar la 'lista_temporal' de afuera
@@ -797,7 +719,7 @@ void enviar_contexto(int socket_cpu, int pid){
     // 3. Ejecutamos el iterador de las commons
     dictionary_iterator(proceso->contexto->tabla_segmentos, extraer_segmento);
     
-    // 4. Ahora sí, empaquetamos
+    // 4. empaquetamos
     int cantidad = list_size(lista_temporal);
     agregar_a_paquete(paquete, &cantidad, sizeof(int));
 
@@ -810,10 +732,7 @@ void enviar_contexto(int socket_cpu, int pid){
         agregar_a_paquete(paquete, &(seg->tamanio), sizeof(uint32_t));
     }
 
-    // 5. Destruimos el "transporte" sin matar a los segmentos reales
     list_destroy(lista_temporal);
-
-    // =================================================================
 
     enviar_paquete(paquete, socket_cpu);
     eliminar_paquete(paquete);
@@ -855,7 +774,7 @@ void enviar_info_ms(int socket_cpu, uint32_t direccion_fisica) {
         agregar_a_paquete(paquete, &len_puerto, sizeof(int));
         agregar_a_paquete(paquete, ms->puerto, len_puerto);
 
-        // 3. El resto de las variables matemáticas
+        // 3. El resto de las variables
         agregar_a_paquete(paquete, &ms->base, sizeof(uint32_t));
         agregar_a_paquete(paquete, &ms->limite, sizeof(uint32_t));
         agregar_a_paquete(paquete, &ms->tamanio, sizeof(uint32_t));
@@ -864,8 +783,7 @@ void enviar_info_ms(int socket_cpu, uint32_t direccion_fisica) {
         eliminar_paquete(paquete);
     } 
     else {
-        // Descomentá esta protección vital para que la CPU no se cuelgue si falla
-        int respuesta = ERROR_DIRECCION_INVALIDA; // Asegurate de que esté en tu enum
+        int respuesta = ERROR_DIRECCION_INVALIDA;
         send(socket_cpu, &respuesta, sizeof(op_code), 0);
     }
 }
@@ -873,7 +791,6 @@ void enviar_info_ms(int socket_cpu, uint32_t direccion_fisica) {
 void atender_cpu(int socket_cpu){
 
     while (1) {
-        log_info(logger, "Solicitud recibida de CPU (FD: %d)", socket_cpu);
 
         op_code codigo;
 
@@ -884,21 +801,24 @@ void atender_cpu(int socket_cpu){
             close(socket_cpu);
             return;
         }
-        log_info(logger, "antes del switch codigo: %d", codigo);
         switch(codigo) {
 
             case SOLICITUD_CONTEXTO: {
                 t_buffer* buffer = recibir_buffer(socket_cpu);
                 int pid;
                 extraer_de_buffer(buffer, &pid, sizeof(int));
+                pthread_mutex_lock(&mutex_procesos_memoria);
                 enviar_contexto(socket_cpu, pid);
+                pthread_mutex_unlock(&mutex_procesos_memoria);
                 eliminar_buffer(buffer);
                 break;
             }
 
             case ACTUALIZAR_CONTEXTO: {
                 t_buffer* buffer = recibir_buffer(socket_cpu);
+                pthread_mutex_lock(&mutex_procesos_memoria);
                 actualizar_contexto(socket_cpu, buffer);
+                pthread_mutex_unlock(&mutex_procesos_memoria);
                 eliminar_buffer(buffer);
                 break;
             }
@@ -913,8 +833,10 @@ void atender_cpu(int socket_cpu){
             }
 
             case SOLICITUD_INSTRUCCION:{
-                log_info(logger, "Solicitud de instruccion recibida de CPU (FD: %d)", socket_cpu);
+                // log_info(logger, "Solicitud de instruccion recibida de CPU (FD: %d)", socket_cpu);
+                pthread_mutex_lock(&mutex_procesos_memoria);
                 manejar_pedido_instruccion(socket_cpu);
+                pthread_mutex_unlock(&mutex_procesos_memoria);
                 break;
             }
             default: {
@@ -951,8 +873,7 @@ int main(int argc, char* argv[]) {
     char* puerto_escucha = config_get_string_value(archivo_config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
 
-    // 3. Pasar el control a nuestra nueva abstracción
-    // (El programa se va a quedar bloqueado adentro de esta función)
+    // 3. Pasar el control a hilos
     atender_conexiones_multihilo(fd_servidor);
 
     // 4. Limpieza (Si por algún motivo el loop se rompe y llega hasta acá)
@@ -1035,13 +956,13 @@ void atender_cliente_nuevo(void *arg)
             log_error(logger, "Fallo en la conexión: Se esperaba INFO_SWAP del módulo SWAP.");
         }
 
-        // ¡Y listo! No llamamos a atender_swap() ni creamos hilos.
-        // El case termina acá y el socket queda abierto y guardado.
         break;
 
     case HANDSHAKE_KERNEL_SCHEDULER:
         log_info(logger, "Handshake recibido: Scheduler.");
+        pthread_mutex_lock(&mutex_procesos_memoria);
         memoria->fd_scheduler = socket_cliente;
+        pthread_mutex_unlock(&mutex_procesos_memoria);
         devolver_handshake(socket_cliente);
         atender_scheduler(socket_cliente);
         break;
@@ -1075,7 +996,6 @@ void atender_conexiones_multihilo(int fd_servidor)
 
             // Creamos el hilo
             pthread_t hilo_cliente;
-            // Nota: atender_cliente_nuevo debe estar definida antes que esta función
             pthread_create(&hilo_cliente, NULL, (void *)atender_cliente_nuevo, socket_para_hilo);
 
             // Desvinculamos el hilo
@@ -1244,15 +1164,14 @@ void crear_proceso(uint32_t pid, int length, char* path) {
     string_trim(&path);
 
     if (string_starts_with(path, "/")) {
-        // Hacemos una copia independiente para que el free() del final sea seguro
         path_real = string_duplicate(path); 
     } else {
-        log_info(logger, "DEBUG RUTAS: Path antes de string format: [%s]", path);
+        //log_info(logger, "DEBUG RUTAS: Path antes de string format: [%s]", path);
         char* path_base = memoria_config->scripts_basepath; 
         path_real = string_from_format("%s/%s", path_base, path);
     }
 
-    log_info(logger, "DEBUG RUTAS: Creando PID: %d - Abriendo archivo en: [%s]", pid, path_real);
+    //log_info(logger, "DEBUG RUTAS: Creando PID: %d - Abriendo archivo en: [%s]", pid, path_real);
 
     t_proceso* proceso = calloc(1, sizeof(t_proceso));
     t_contexto* contexto = calloc(1, sizeof(t_contexto));
@@ -1261,7 +1180,6 @@ void crear_proceso(uint32_t pid, int length, char* path) {
 
     proceso->pid = pid;
     
-    // El struct proceso se adueña del string 'path' original ya trimeado
     proceso->path_codigo = path; 
     
     proceso->contexto = contexto;
@@ -1269,8 +1187,6 @@ void crear_proceso(uint32_t pid, int length, char* path) {
     
     proceso->instrucciones = obtener_instrucciones(path_real);
 
-    // Como path_real ahora siempre es una asignación nueva (duplicate o format),
-    // este free es 100% seguro y no te va a borrar 'path'.
     free(path_real);
     
     registrar_proceso(proceso);
@@ -1284,34 +1200,26 @@ void finalizar_proceso(uint32_t pid){
         return;
     }
 
-    // 1. Limpieza de segmentos
     t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
     for (int i = 0; i < list_size(claves); i++) {
         char *key = list_get(claves, i);
         eliminar_segmento(pid, atoi(key));
     }
-    // ¡Destruimos la lista de claves que nos devolvió dictionary_keys!
+
     list_destroy(claves); 
     
-    // ¡Destruimos el diccionario de segmentos del contexto!
     dictionary_destroy(proceso->contexto->tabla_segmentos);
 
-    // 2. Liberar estructuras internas del proceso
     free(proceso->contexto);
     
-    // ¡DESTRUCCIÓN SEGURA DE LA LISTA DE INSTRUCCIONES!
-    // Esto borra la lista Y le hace un free() interno a cada string (instrucción)
     list_destroy_and_destroy_elements(proceso->instrucciones, free);
 
-    // Liberamos el path que habíamos guardado al crear el proceso
     free(proceso->path_codigo);
 
-    // 3. Remover del diccionario de forma segura (sin fugas de itoa)
     char* pid_str = string_itoa(pid);
     dictionary_remove(memoria->procesos, pid_str);
-    free(pid_str); // ¡Liberamos el texto que generó itoa!
+    free(pid_str);
 
-    // 4. Finalmente, liberar el struct principal
     free(proceso);
     
     log_info(logger, "PID %d finalizado y purgado de la Memoria correctamente.", pid);
@@ -1326,17 +1234,15 @@ void suspender_proceso(uint32_t pid){
 
     t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
 
-    // Condición clásica: i < tamaño de la lista
     for (int i = 0; i < list_size(claves); i++){
         char *key = list_get(claves, i);
         t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
 
-        log_info(logger, "DEBUG: A punto de mandar a SWAP el segmento %d...", segmento->sid);
+        //log_info(logger, "DEBUG: A punto de mandar a SWAP el segmento %d...", segmento->sid);
         mover_segmento_a_swap(segmento);
-        log_info(logger, "DEBUG: SWAP confirmó el guardado del segmento %d!", segmento->sid);
+        //log_info(logger, "DEBUG: SWAP confirmó el guardado del segmento %d!", segmento->sid);
     }
 
-    // Limpiamos la lista auxiliar que nos creó dictionary_keys
     list_destroy(claves); 
 
     proceso->suspendido = true;   
@@ -1352,72 +1258,61 @@ void des_suspender_proceso(uint32_t pid) {
         return;
     }
 
-    // 1. Extraemos todos los valores (los t_segmento*) a una lista temporal
     t_list* lista_segmentos = dictionary_elements(proceso->contexto->tabla_segmentos);
 
-    // 2. Iteramos la lista de la forma clásica
     for (int i = 0; i < list_size(lista_segmentos); i++) {
         
         t_segmento* segmento = (t_segmento*) list_get(lista_segmentos, i);
 
-        // Solo restauramos los que están en disco
         if (segmento->suspendido) {
             
-            // Buscamos un hueco nuevo con Best/Worst Fit
             t_bloque_memoria* hueco_libre = buscar_hueco(segmento->tamanio);
 
-            // Si no hay hueco, intentamos compactar
+            // si no hay hueco intentamos compactar
             if (hueco_libre == NULL) {
                 log_info(logger, "No hay hueco continuo para restaurar segmento %d del PID %d. Solicitando compactación.", 
                          segmento->sid, pid);
                 
                 op_code codigo = COMPACTACION;
-                send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
-                compactar_memoria(); // Esto pausa hasta que se compacta y avisa al scheduler
+                t_paquete* p_compactacion = crear_paquete(codigo);
+                agregar_a_paquete(p_compactacion, &pid, sizeof(int));
+                enviar_paquete(p_compactacion, memoria->fd_scheduler);
+                eliminar_paquete(p_compactacion);
+                compactar_memoria();
 
-                // Volvemos a buscar después de haber juntado todos los huecos libres
+                // volvemos a buscar después de haber juntado todos los huecos libres
                 hueco_libre = buscar_hueco(segmento->tamanio);
 
-                // Si AÚN no hay hueco, significa que nos quedamos sin RAM (Out of Memory)
+                // si no hay hueco nos quedamos sin ram
                 if (hueco_libre == NULL) {
                     log_error(logger, "Out of Memory (OOM): No hay memoria total suficiente para des-suspender PID %d", pid);
                     
                     op_code respuesta_error = DESUSPENSION_NO;
                     send(memoria->fd_scheduler, &respuesta_error, sizeof(op_code), 0);
                     
-                    // IMPORTANTE: Liberamos la lista temporal antes del return
                     list_destroy(lista_segmentos);
                     return; 
                 }
             }
 
-            // Asignamos la nueva base física al segmento
             segmento->base = hueco_libre->base;
 
-            // Actualizamos tu lista administrativa
             actualizar_bloques_memoria(segmento);
 
-            // Traemos los datos físicos desde el archivo SWAP a los Memory Sticks
             restaurar_segmento_desde_swap(segmento);
 
-            t_paquete* p_ok = crear_paquete(DESUSPENSION_OK);
-            agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
-            enviar_paquete(p_ok, memoria->fd_scheduler); // o tu variable de socket
-            eliminar_paquete(p_ok);
+            
         }
     }
     
-    // 3. Destruimos la lista temporal al terminar.
-    // OJO: Usar solo list_destroy(). NO usar list_destroy_and_destroy_elements() 
-    // porque los segmentos reales siguen viviendo adentro del diccionario.
     list_destroy(lista_segmentos);
 
-    // Si el while termina, todos los segmentos se restauraron con éxito
-    log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
     t_paquete* p_ok = crear_paquete(DESUSPENSION_OK);
     agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
     enviar_paquete(p_ok, memoria->fd_scheduler);
     eliminar_paquete(p_ok);
+
+    log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
 }
 ==> kernel_memory/src/logger/logger.c <==
 #include "logger.h"
@@ -1460,12 +1355,8 @@ void mover_a_kernel(int socket_swap);
 #include "memory_stick/memory_stick.h"
 #include "segmentos/segmentos.h"
 
-// Variable global para el socket del SWAP
 int fd_cliente_swap = -1;
 
-// =======================================================
-// INICIALIZACIÓN (Handshake)
-// =======================================================
 void recibir_info(int socket_swap) {
     fd_cliente_swap = socket_swap;
     
@@ -1474,26 +1365,25 @@ void recibir_info(int socket_swap) {
     swap->tamanio_bloque_swap = extraer_uint32_del_buffer(buffer);
     eliminar_buffer(buffer);
 
-    // Calculamos la cantidad real de bloques
+    pthread_mutex_lock(&mutex_procesos_memoria);
+
     uint32_t cantidad_bloques = swap->tamanio_total_swap / swap->tamanio_bloque_swap;
     swap->cantidad_bloques = cantidad_bloques; 
 
-    // Inicializamos el Bitmap (calloc asegura que arranque en 0, es decir, libres)
     size_t bytes_bitmap = (cantidad_bloques / 8) + (cantidad_bloques % 8 != 0 ? 1 : 0);
     void* puntero_bitmap = calloc(1, bytes_bitmap);
     swap->bitmap_swap = bitarray_create_with_mode(puntero_bitmap, bytes_bitmap, MSB_FIRST);
+
+    pthread_mutex_unlock(&mutex_procesos_memoria);
 
     log_info(logger, "SWAP conectado. Tamaño total: %u bytes | Bloques: %u", 
              swap->tamanio_total_swap, cantidad_bloques);
 }
 
-// =======================================================
-// ADMINISTRACIÓN DE BLOQUES LIBRES (BITMAP)
-// =======================================================
 uint32_t obtener_bloque_libre_swap() {
     for (uint32_t i = 0; i < swap->cantidad_bloques; i++) {
         if (!bitarray_test_bit(swap->bitmap_swap, i)) {
-            bitarray_set_bit(swap->bitmap_swap, i); // Lo marcamos como ocupado
+            bitarray_set_bit(swap->bitmap_swap, i); // lo marcamos como ocupado
             return i;
         }
     }
@@ -1505,9 +1395,6 @@ void liberar_bloque_swap(uint32_t indice_bloque) {
     bitarray_clean_bit(swap->bitmap_swap, indice_bloque);
 }
 
-// =======================================================
-// COMUNICACIÓN SÍNCRONA CON EL MÓDULO SWAP
-// =======================================================
 void enviar_bloque_swap(uint32_t numero_bloque, void* datos) {
     t_paquete* paquete = crear_paquete(ESCRITURA_SWAP);
     agregar_a_paquete(paquete, &numero_bloque, sizeof(uint32_t));
@@ -1516,9 +1403,6 @@ void enviar_bloque_swap(uint32_t numero_bloque, void* datos) {
     enviar_paquete(paquete, fd_cliente_swap);
     eliminar_paquete(paquete);
 
-    // ==========================================
-    // ¡CAMBIO ACÁ! Esperamos la respuesta de forma directa y segura
-    // ==========================================
     op_code codigo;
     recv(fd_cliente_swap, &codigo, sizeof(op_code), MSG_WAITALL);
     
@@ -1533,7 +1417,6 @@ void* pedir_bloque_al_swap(uint32_t numero_bloque) {
     enviar_paquete(paquete, fd_cliente_swap);
     eliminar_paquete(paquete);
 
-    // Esperamos los datos síncronamente
     op_code codigo;
     recv(fd_cliente_swap, &codigo, sizeof(op_code), MSG_WAITALL);
     
@@ -1549,20 +1432,17 @@ void* pedir_bloque_al_swap(uint32_t numero_bloque) {
     return NULL;
 }
 
-// =======================================================
-// LÓGICA DE SUSPENSIÓN (Kernel Memory)
-// =======================================================
 void mover_segmento_a_swap(t_segmento* segmento) {
     uint32_t bloques_necesarios = (segmento->tamanio + swap->tamanio_bloque_swap - 1) / swap->tamanio_bloque_swap;
     segmento->cantidad_bloques_swap = bloques_necesarios;
     segmento->bloques_swap = malloc(sizeof(uint32_t) * bloques_necesarios);
 
-    log_info(logger, "DEBUG: Recuperando datos fragmentados de los Sticks...");
+    //log_info(logger, "DEBUG: Recuperando datos fragmentados de los Sticks...");
     void* datos_segmento = pedir_datos_a_memory_stick(segmento->pid, segmento->base, segmento->tamanio);
     
     if (datos_segmento == NULL) return;
 
-    log_info(logger, "DEBUG: Datos recuperados. Buscando bloque libre en SWAP...");
+    //log_info(logger, "DEBUG: Datos recuperados. Buscando bloque libre en SWAP...");
 
     for (uint32_t i = 0; i < bloques_necesarios; i++) {
         uint32_t bloque_asignado = obtener_bloque_libre_swap();
@@ -1575,36 +1455,31 @@ void mover_segmento_a_swap(t_segmento* segmento) {
         void* buffer_temporal = calloc(1, swap->tamanio_bloque_swap);
         memcpy(buffer_temporal, (char*)datos_segmento + (i * swap->tamanio_bloque_swap), bytes_a_copiar);
 
-        log_info(logger, "DEBUG: Bloque %d asignado. Enviando a SWAP...", bloque_asignado);
+        //log_info(logger, "DEBUG: Bloque %d asignado. Enviando a SWAP...", bloque_asignado);
         enviar_bloque_swap(bloque_asignado, buffer_temporal);
-        log_info(logger, "DEBUG: Bloque enviado y confirmado por SWAP.");
+        //log_info(logger, "DEBUG: Bloque enviado y confirmado por SWAP.");
         
         free(buffer_temporal);
     }
 
     free(datos_segmento);
 
-    log_info(logger, "DEBUG: SWAP guardó todo. Marcando espacio de RAM como libre...");
+    //log_info(logger, "DEBUG: SWAP guardó todo. Marcando espacio de RAM como libre...");
     marcar_bloque_libre(segmento->pid, segmento->sid);
     
-    log_info(logger, "DEBUG: Consolidando huecos de RAM...");
+    log_info(logger, "Consolidando huecos de RAM...");
     consolidar_huecos();
     
     segmento->suspendido = true;
     log_info(logger, "Segmento ID %d movido a SWAP", segmento->sid);
 }
 
-// =======================================================
-// LÓGICA DE DES-SUSPENSIÓN (Para cuando el proceso vuelva)
-// =======================================================
 void restaurar_segmento_desde_swap(t_segmento* segmento) {
-    // 1. Armamos un buffer gigante para reconstruir el segmento entero
     void* datos_segmento = malloc(segmento->tamanio);
 
     for (uint32_t i = 0; i < segmento->cantidad_bloques_swap; i++) {
         uint32_t numero_bloque = segmento->bloques_swap[i];
         
-        // Leemos el bloque del archivo SWAP
         void* datos_bloque = pedir_bloque_al_swap(numero_bloque);
         
         uint32_t bytes_a_copiar = swap->tamanio_bloque_swap;
@@ -1613,19 +1488,14 @@ void restaurar_segmento_desde_swap(t_segmento* segmento) {
             bytes_a_copiar = bytes_restantes;
         }
 
-        // 2. Pegamos el pedacito en nuestro buffer gigante
         memcpy((char*)datos_segmento + (i * swap->tamanio_bloque_swap), datos_bloque, bytes_a_copiar);
         
         free(datos_bloque);
         liberar_bloque_swap(numero_bloque); // Devolvemos el bloque al Bitmap
     }
 
-    // 3. Mandamos TODO el segmento reconstruido al Memory Stick por red
-    // IMPORTANTE: Para este punto, el Kernel Memory ya le asignó un nuevo hueco 
-    // a este segmento con buscar_hueco() y actualizó su ->base.
     escribir_datos_en_memory_stick(segmento->base, datos_segmento, segmento->tamanio);
 
-    // Limpiamos memoria dinámica
     free(datos_segmento); 
     free(segmento->bloques_swap);
     segmento->bloques_swap = NULL;
@@ -1637,13 +1507,6 @@ void restaurar_segmento_desde_swap(t_segmento* segmento) {
 ==> kernel_memory/src/kernel_memory_conexion.h <==
 #ifndef KERNEL_MEMORY_CONEXION
 #define KERNEL_MEMORY_CONEXION
-/*
-#include<stdio.h>
-#include<stdlib.h>
-
-void atender_cpu(int socket_cpu) {}
-void manejar_pedido_instruccion(int socket_cpu) {}
-*/
 #include <utils/utils.h>
 #include <commons/log.h>
 #include <commons/config.h>
@@ -1665,7 +1528,6 @@ void atender_conexiones_multihilo(int fd_servidor);
 void enviar_peticion_lectura(uint32_t pid, int socket, int offset_ms, int bytes_a_leer){
     t_paquete *paquete = crear_paquete(LECTURA_MEMORIA);
     
-    // ¡El mismo orden exacto que espera el Memory Stick!
     agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
     agregar_a_paquete(paquete, &offset_ms, sizeof(uint32_t));
     agregar_a_paquete(paquete, &bytes_a_leer, sizeof(uint32_t));
@@ -1711,11 +1573,8 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_b
         int disponibles = ms->tamanio - offset_ms;
         int bytes_a_leer = (bytes_restantes < disponibles) ? bytes_restantes : disponibles;
 
-        // 1. Enviamos el pedido al Stick actual (ahora con el PID)
         enviar_peticion_lectura(pid, ms->socket_fd, offset_ms, bytes_a_leer);
 
-        // 2. ¡ESPERAMOS ACÁ ADENTRO! 
-        // Así aseguramos que nos conteste este fragmento antes de pedir el siguiente
         sem_wait(&lectura->sem_fin);
 
         direccion_actual += bytes_a_leer;
@@ -1726,7 +1585,6 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_b
     pthread_mutex_destroy(&lectura->mutex);
     sem_destroy(&lectura->sem_fin);
 
-    // 3. ¡Empaquetamos y enviamos al Scheduler!
     t_paquete* paquete = crear_paquete(LECTURA_OK);
     agregar_a_paquete(paquete, &pid, sizeof(int));
     agregar_a_paquete(paquete, &cantidad_bytes, sizeof(int));
@@ -1734,7 +1592,6 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_b
     enviar_paquete(paquete, memoria->fd_scheduler);
     eliminar_paquete(paquete);
 
-    // 4. ¡Último paso! Limpiamos la RAM (Los free de Use-After-Free corregidos)
     free(lectura->buffer);
     free(lectura);
     free(key);
@@ -1747,7 +1604,7 @@ bool pedido_escritura(uint32_t pid, uint32_t dir_logica_inicial, uint32_t total_
     if (!traducir_direccion_logica(pid, dir_logica_inicial, total_bytes, &dir_fisica_inicial)) {
         log_error(logger, "Fallo al traducir dirección lógica %d del PID %d. Abortando escritura.",
                   dir_logica_inicial, pid);
-        return false; // el llamador ya sabe responder ESCRITURA_NO con esto
+        return false;
     }
 
     uint32_t bytes_restantes = total_bytes;
@@ -1756,15 +1613,13 @@ bool pedido_escritura(uint32_t pid, uint32_t dir_logica_inicial, uint32_t total_
 
     while (bytes_restantes > 0) {
         
-        // 1. Buscamos qué stick tiene esta dirección (usá tu función de Memoria)
         t_info_stick* stick_actual = obtener_ms_por_direccion(dir_actual);
         
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no pertenece a ningún stick conectado.", dir_actual);
-            return false; // Retornamos falso para avisar que falló
+            return false;
         }
 
-        // 2. Calculamos el offset y cuánto podemos meter en este stick
         uint32_t offset_local = dir_actual - stick_actual->base;
         uint32_t espacio_libre_en_stick = stick_actual->tamanio - offset_local;
         
@@ -1777,29 +1632,25 @@ bool pedido_escritura(uint32_t pid, uint32_t dir_logica_inicial, uint32_t total_
 
         log_info(logger, "IO -> Stick: Escribiendo fragmento de %d bytes", bytes_a_enviar_ahora);
 
-        // 3. REBANADO: Copiamos solo la porción de datos
         void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
         memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
 
-        // 4. OPERATORIA DE RED: Armamos el paquete para el Memory Stick
         t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
         agregar_a_paquete(paquete, fragmento_a_enviar, bytes_a_enviar_ahora); 
         
-        enviar_paquete(paquete, stick_actual->socket_fd); // O el nombre de tu variable de socket
+        enviar_paquete(paquete, stick_actual->socket_fd);
         eliminar_paquete(paquete);
         free(fragmento_a_enviar);
 
-        // 5. ESPERAMOS CONFIRMACIÓN DEL STICK
         sem_wait(&sem_escritura_ms);
-        // 6. Avanzamos para el próximo fragmento
         bytes_restantes -= bytes_a_enviar_ahora;
         dir_actual += bytes_a_enviar_ahora;
         bytes_ya_enviados += bytes_a_enviar_ahora;
     }
     
-    return true; // Todo se escribió perfecto
+    return true;
 }
 
 void atender_scheduler(int socket_scheduler) {
@@ -1835,7 +1686,9 @@ void atender_scheduler(int socket_scheduler) {
 
             log_info(logger, "Solicitud de creación de proceso recibida: PID=%d, Path=%s", pid, path);
 
+            pthread_mutex_lock(&mutex_procesos_memoria);
             crear_proceso(pid, length, path);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
 
             t_paquete* paquete = crear_paquete(PROCESO_CREADO_OK);
             agregar_a_paquete(paquete, &pid, sizeof(int));
@@ -1850,7 +1703,9 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, &pid, sizeof(int));
 
             eliminar_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             finalizar_proceso(pid);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             break;
         }
         case CREAR_SEGMENTO: {
@@ -1866,7 +1721,10 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, &tamanio, sizeof(int));
 
             eliminar_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             crear_segmento(pid, sid, tamanio);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
+            
             break;
         }
         case ELIMINAR_SEGMENTO: {
@@ -1879,20 +1737,26 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, &sid, sizeof(int));
 
             eliminar_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             eliminar_segmento(pid, sid);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             break;
         }
         case SUSPENDER_PROCESO: {
             t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             suspender_proceso(pid);
+            pthread_mutex_unlock(&mutex_procesos_memoria); 
             eliminar_buffer(buffer);
             break;
         }
         case DES_SUSPENDER_PROCESO: {
             t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             des_suspender_proceso(pid);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             eliminar_buffer(buffer);
             break;
         }
@@ -1905,7 +1769,9 @@ void atender_scheduler(int socket_scheduler) {
 
             eliminar_buffer(buffer);
 
+            pthread_mutex_lock(&mutex_procesos_memoria);
             pedido_lectura(pid, direccion_logica, cantidad_bytes);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             break;
         }
         case ESCRITURA_MEMORIA: {
@@ -1919,7 +1785,9 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, datos, cantidad_bytes);
             eliminar_buffer(buffer);
 
+            pthread_mutex_lock(&mutex_procesos_memoria);
             bool escritura_exitosa = pedido_escritura(pid, direccion_logica, cantidad_bytes, datos);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             free(datos);
 
             op_code codigo_rta = escritura_exitosa ? ESCRITURA_OK : ESCRITURA_NO;
@@ -1951,7 +1819,6 @@ void atender_scheduler(int socket_scheduler);
 
 #include<commons/collections/dictionary.h>
 
-//void inicializar_estructuras_memoria();
 void recibir_tamanio(int socket_memory_stick);
 void recibir_bytes_lectura(int socket_memory_stick);
 void atender_memory_stick(int socket_memory_stick);
@@ -1976,12 +1843,14 @@ void recibir_tamanio(int socket_memory_stick){
     char* puerto_ms = extraer_string_de_buffer(buffer);
     eliminar_buffer(buffer);
 
+    pthread_mutex_lock(&mutex_procesos_memoria);
+
     t_info_stick* memory_stick = malloc(sizeof(t_info_stick));
     memory_stick->socket_fd = socket_memory_stick;
     memory_stick->base = memoria->tamanio_total;
     memory_stick->limite = memoria->tamanio_total + tamanio;
     memory_stick->tamanio = tamanio;
-    memory_stick->ip = ip_ms;         // Guardamos la IP
+    memory_stick->ip = ip_ms;
     memory_stick->puerto = puerto_ms;
 
     //fusiono con el ultimo bloque si hay
@@ -2004,6 +1873,7 @@ void recibir_tamanio(int socket_memory_stick){
     list_add(memoria->memory_sticks, memory_stick);
     memoria->tamanio_total = memoria->tamanio_total + tamanio;
 
+    pthread_mutex_unlock(&mutex_procesos_memoria);
 }
 
 void recibir_bytes_lectura(int socket_ms) {
@@ -2019,7 +1889,7 @@ void recibir_bytes_lectura(int socket_ms) {
     if (lectura != NULL) {
         pthread_mutex_lock(&lectura->mutex);
         
-        // Escribimos los bytes exactamente a continuación del último bloque recibido
+        // Escribimos los bytes despues del último bloque recibido
         extraer_de_buffer(buffer, (char*)lectura->buffer + lectura->bytes_recibidos, cantidad);
         lectura->bytes_recibidos += cantidad;
         
@@ -2033,20 +1903,6 @@ void recibir_bytes_lectura(int socket_ms) {
 
     eliminar_buffer(buffer);
 }
-
-/*
-int recibir_bytes_lectura(int socket_memory_stick){
-    t_buffer* buffer = recibir_buffer(socket_memory_stick);
-
-    uint32_t pid = extraer_uint32_del_buffer(buffer);
-    uint32_t cantidad_bytes = extraer_uint32_del_buffer(buffer);
-    uint32_t bytes_lectura = extraer_uint32_del_buffer(buffer);
-
-    eliminar_buffer(buffer);
-
-    return bytes_lectura;
-};
-*/
 
 t_info_stick* obtener_ms_por_direccion(int direccion_actual){
     for(int i = 0; i < list_size(memoria->memory_sticks); i++){
@@ -2066,7 +1922,7 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
     uint32_t bytes_ya_leidos = 0;
 
     while(bytes_restantes > 0) {
-        // 1. Buscamos qué stick tiene esta porción
+        // buscamos stick
         t_info_stick* ms = obtener_ms_por_direccion(dir_actual);
         if(ms == NULL) {
             log_error(logger, "Falla física al leer: La dirección %d no existe.", dir_actual);
@@ -2074,14 +1930,13 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
             return NULL;
         }
 
-        // 2. Calculamos cuánto podemos leer de ESTE stick en particular
-        // VITAL: Calculamos el offset local para que el Stick lea desde su posición 0, no la global
+        // calculamos cuánto podemos leer
         uint32_t offset_local = dir_actual - ms->base; 
         uint32_t espacio_libre_en_stick = ms->limite - dir_actual;
         
         uint32_t bytes_a_leer_ahora = (bytes_restantes < espacio_libre_en_stick) ? bytes_restantes : espacio_libre_en_stick;
 
-        // 3. Preparamos el semáforo y la estructura asíncrona
+        // preparamos el semáforo y la estructura
         t_lectura_pendiente* lectura = malloc(sizeof(t_lectura_pendiente));
         lectura->buffer = malloc(bytes_a_leer_ahora);
         lectura->pid = pid;
@@ -2093,7 +1948,7 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         char* pid_str = string_itoa(pid);
         dictionary_put(memoria->lecturas_pendientes, pid_str, lectura);
 
-        // 4. Armamos el paquete y se lo mandamos (¡Usando offset_local!)
+        // armamos el paquete y lo mandamos
         t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
         agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t)); // <-- Esto evita el SegFault en MS
@@ -2101,13 +1956,12 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         enviar_paquete(paquete, ms->socket_fd);
         eliminar_paquete(paquete);
 
-        // 5. Esperamos que ESTE stick conteste
+        // esperamos que conteste
         sem_wait(&lectura->sem_fin);
 
-        // 6. Pegamos este pedacito en el buffer gigante final
+        // pegamos este pedacito en el buffer gigante final
         memcpy((char*)datos_finales + bytes_ya_leidos, lectura->buffer, bytes_a_leer_ahora);
 
-        // 7. Limpiamos la lectura pendiente
         dictionary_remove(memoria->lecturas_pendientes, pid_str);
         free(pid_str);
         free(lectura->buffer);
@@ -2115,7 +1969,7 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         sem_destroy(&lectura->sem_fin);
         free(lectura);
 
-        // 8. Avanzamos los punteros para la próxima vuelta del while
+        // avanzamos los punteros para la próxima vuelta del while
         bytes_restantes -= bytes_a_leer_ahora;
         dir_actual += bytes_a_leer_ahora;
         bytes_ya_leidos += bytes_a_leer_ahora;
@@ -2130,24 +1984,23 @@ void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escrib
     uint32_t bytes_ya_enviados = 0;
 
     while (bytes_restantes > 0) {
-        // 1. Buscamos qué stick tiene esta dirección
+        // buscamos stick
         t_info_stick* stick_actual = obtener_ms_por_direccion(dir_actual);
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no existe para escribir.", dir_actual);
             return;
         }
 
-        // 2. Calculamos el offset local (VITAL para no escribir fuera de la RAM de este stick en particular)
+        // calculamos el offset
         uint32_t offset_local = dir_actual - stick_actual->base;
         uint32_t espacio_libre_en_stick = stick_actual->tamanio - offset_local;
         
         uint32_t bytes_a_enviar_ahora = (bytes_restantes < espacio_libre_en_stick) ? bytes_restantes : espacio_libre_en_stick;
 
-        // 3. Rebanamos los datos
+        // fragmentamos
         void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
         memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
 
-        // 4. Armamos el paquete usando el OFFSET LOCAL, no la dirección global
         t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
@@ -2157,10 +2010,8 @@ void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escrib
         eliminar_paquete(paquete);
         free(fragmento_a_enviar);
 
-        // 5. ¡Aprovechamos tu semáforo global para asegurar el envío!
         sem_wait(&sem_escritura_ms);
 
-        // 6. Avanzamos a la siguiente rebanada
         bytes_restantes -= bytes_a_enviar_ahora;
         dir_actual += bytes_a_enviar_ahora;
         bytes_ya_enviados += bytes_a_enviar_ahora;
@@ -2179,7 +2030,9 @@ void atender_memory_stick(int socket_memory_stick){
             log_warning(logger, "Memory Stick desconectado.");
             close(socket_memory_stick);
             int respuesta = MEMORIA_CORRUPTA;
+            pthread_mutex_lock(&mutex_procesos_memoria);
             send(memoria->fd_scheduler, &respuesta, sizeof(op_code), 0);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             return;
         }
 
@@ -2217,7 +2070,8 @@ void atender_memory_stick(int socket_memory_stick){
 #include <pthread.h>
 
 t_log* logger_stick;
-void* espacio_memoria; // bytes reales
+void* espacio_memoria;
+pthread_mutex_t mutex_espacio_memoria = PTHREAD_MUTEX_INITIALIZER;
 
 void atender_peticion_cpu(int socket_cliente, t_log* logger) {
     op_code cod_op = recibir_operacion(socket_cliente);
@@ -2230,10 +2084,8 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
     switch (cod_op) {
         case HANDSHAKE_CPU:
             log_info(logger, "Nueva CPU conectada al Memory Stick!");
-            // 1. Definimos la respuesta usando el enum de operaciones de tu utils.h
             op_code respuesta = HANDSHAKE_OK; 
             
-            // 2. Enviamos el código crudo a través del socket
             if (send(socket_cliente, &respuesta, sizeof(op_code), 0) != sizeof(op_code)) {
                 log_error(logger, "Error al enviar confirmación de handshake a la CPU.");
             }
@@ -2242,30 +2094,26 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             log_info(logger, "Kernel memory conectada al Memory Stick!");
 
         case LECTURA_MEMORIA: {
-            log_warning(logger, "DEBUG RED: ¡RECIBÍ UN PEDIDO DE KERNEL MEMORY!");
             t_buffer* buffer = recibir_buffer(socket_cliente);
             
-            // 1. Extraemos TODO en el mismo orden que lo manda Memoria/CPU
-            uint32_t pid = extraer_uint32_del_buffer(buffer); // <-- ¡FALTABA ESTO!
+            uint32_t pid = extraer_uint32_del_buffer(buffer);
             uint32_t dir_fisica = extraer_uint32_del_buffer(buffer);
             uint32_t tamanio = extraer_uint32_del_buffer(buffer);
             destruir_buffer(buffer);
 
             log_info(logger, "Lectura: %d bytes en Dir %d (PID: %d)", tamanio, dir_fisica, pid);
 
-            // 2. Leemos de nuestra RAM simulada (Asumo que leer() maneja tus offsets)
             void* datos = leer(dir_fisica, tamanio);
 
-            // 3. Le mandamos los datos de vuelta a Kernel Memory INCLUYENDO PID Y TAMAÑO
             t_paquete* paquete_rta = crear_paquete(LECTURA_OK);
-            agregar_a_paquete(paquete_rta, &pid, sizeof(uint32_t));     // <-- ¡NUEVO!
-            agregar_a_paquete(paquete_rta, &tamanio, sizeof(uint32_t)); // <-- ¡NUEVO!
-            agregar_a_paquete(paquete_rta, datos, tamanio);             // Adjuntamos el payload real
+            agregar_a_paquete(paquete_rta, &pid, sizeof(uint32_t));
+            agregar_a_paquete(paquete_rta, &tamanio, sizeof(uint32_t));
+            agregar_a_paquete(paquete_rta, datos, tamanio);
             
             enviar_paquete(paquete_rta, socket_cliente);
             eliminar_paquete(paquete_rta);
 
-            free(datos); // Limpiamos el buffer temporal
+            free(datos);
             break;
         }
 
@@ -2274,18 +2122,15 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             uint32_t dir_fisica = extraer_uint32_del_buffer(buffer);
             uint32_t tamanio = extraer_uint32_del_buffer(buffer);
             
-            // Extraemos los datos crudos
             void* datos_a_escribir = malloc(tamanio);
             extraer_de_buffer(buffer, datos_a_escribir, tamanio);
             destruir_buffer(buffer);
 
             log_info(logger, "Escritura: %d bytes en Dir %d", tamanio, dir_fisica);
 
-            // 1. Escribimos en nuestra RAM simulada
             escribir(dir_fisica, datos_a_escribir, tamanio);
             free(datos_a_escribir);
 
-            // 2. Le avisamos a la CPU que todo salió bien
             op_code rta_cpu = ESCRITURA_OK;
             send(socket_cliente, &rta_cpu, sizeof(op_code), 0);
             break;
@@ -2303,14 +2148,12 @@ void* escuchar_al_kernel(void* arg) {
     log_info(logger_stick, "Hilo dedicado escuchando al Kernel Memory en socket %d", socket_kernel);
     
     while(1) {
-        // Reutilizamos tu función perfecta, porque el protocolo es exactamente el mismo
         atender_peticion_cpu(socket_kernel, logger_stick); 
     }
     return NULL;
 }
 
 int main(int argc, char* argv[]) {
-    // CHEQUEO DE SEGURIDAD VITAL: Si no le pasan el tamaño, argv[2] explota.
     if (argc < 3) {
         printf("Error: Faltan argumentos. Uso: ./memory_stick [Config] [Tamaño]\n");
         return EXIT_FAILURE;
@@ -2322,9 +2165,8 @@ int main(int argc, char* argv[]) {
     
     int tamanio = atoi(argv[2]);
     espacio_memoria = malloc(tamanio);
-    memset(espacio_memoria, 0, tamanio); // Llenamos la memoria de ceros al arrancar
+    memset(espacio_memoria, 0, tamanio);
 
-    // 2. PASO A: Conectarse al Kernel Memory (Cliente)
     char* ip_kernel_memory = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
     char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_kernel = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
@@ -2351,15 +2193,12 @@ int main(int argc, char* argv[]) {
 
         t_paquete* paquete_ms = crear_paquete(TAMANIO_STICK);
     
-        // 1. Mandamos el tamaño
         agregar_a_paquete(paquete_ms, &tamanio, sizeof(int));
 
-        // 2. Mandamos la IP (¡Primero el largo, después el texto!)
         int len_ip = strlen(ip_escucha) + 1;
         agregar_a_paquete(paquete_ms, &len_ip, sizeof(int));
         agregar_a_paquete(paquete_ms, ip_escucha, len_ip);
 
-        // 3. Mandamos el Puerto (¡Primero el largo, después el texto!)
         int len_puerto = strlen(puerto_escucha) + 1;
         agregar_a_paquete(paquete_ms, &len_puerto, sizeof(int));
         agregar_a_paquete(paquete_ms, puerto_escucha, len_puerto);
@@ -2377,10 +2216,8 @@ int main(int argc, char* argv[]) {
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
     log_info(logger_stick, "Memory Stick iniciado con %d bytes. Esperando clientes...", tamanio);
 
-    // DEJAMOS ATRAPADO AL HILO ACÁ: Atendiendo múltiples CPUs y al Kernel a la vez
     iniciar_multiplexacion(fd_servidor, logger_stick, atender_peticion_cpu);
 
-    // El programa solo llega acá si se corta la multiplexación
     free(espacio_memoria);
     log_destroy(logger_stick);
     config_destroy(config);
@@ -2401,20 +2238,25 @@ void* leer(uint32_t dir_fisica, uint32_t tamanio);
 #include "operaciones.h"
 #include <string.h>
 #include <stdlib.h>
+#include <pthread.h>
 
 extern void* espacio_memoria; // Para que reconozca la variable global del main
+extern pthread_mutex_t mutex_espacio_memoria; // Para que reconozca el mutex global del main
 
 // Escritura: Copiamos los datos desde el buffer recibido hacia nuestro void*
 void escribir(uint32_t dir_fisica, void* datos, uint32_t tamanio) {
-    // casteamos a char* para que C nos deje sumar bytes exactos
+    pthread_mutex_lock(&mutex_espacio_memoria);
     memcpy((char*)espacio_memoria + dir_fisica, datos, tamanio);
+    pthread_mutex_unlock(&mutex_espacio_memoria);
 }
 
 // Lectura: Copiamos desde nuestro void* hacia un buffer temporal para enviarlo
 void* leer(uint32_t dir_fisica, uint32_t tamanio) {
     void* datos_leidos = malloc(tamanio);
+    pthread_mutex_lock(&mutex_espacio_memoria);
     memcpy(datos_leidos, (char*)espacio_memoria + dir_fisica, tamanio);
-    return datos_leidos; // Este puntero luego lo empaquetás y lo mandás por socket
+    pthread_mutex_unlock(&mutex_espacio_memoria);
+    return datos_leidos;
 }
 ==> kernel_scheduler/src/globals.c <==
 #include "globals.h"
@@ -2431,6 +2273,7 @@ pthread_mutex_t mutex_compactacion = PTHREAD_MUTEX_INITIALIZER;
 int syscalls_no_bloqueantes_en_curso = 0;
 int pid_esperando_compactacion = -1;
 bool desalojos_enviados = false;
+pthread_mutex_t mutex_bsod = PTHREAD_MUTEX_INITIALIZER;
 
 t_list* mem_allocs_holdeados = NULL;
 pthread_mutex_t mutex_mem_allocs_holdeados = PTHREAD_MUTEX_INITIALIZER;
@@ -2485,11 +2328,15 @@ void cargar_variables(t_config* config){
 }  
 
 void activar_compactacion(){
+    pthread_mutex_lock(&mutex_compactacion);
     compactacion_activada = true;
+    pthread_mutex_unlock(&mutex_compactacion);
 }
 
 void desactivar_compactacion(){
+    pthread_mutex_lock(&mutex_compactacion);
     compactacion_activada = false;
+    pthread_mutex_unlock(&mutex_compactacion);
 }
 
 ==> kernel_scheduler/src/globals.h <==
@@ -2526,8 +2373,9 @@ extern pthread_mutex_t mutex_compactacion;
 extern int syscalls_no_bloqueantes_en_curso;
 extern int pid_esperando_compactacion;
 extern bool desalojos_enviados;
+extern pthread_mutex_t mutex_bsod;
 
-// nuevos: cola de mem_alloc holdeados mientras hay compactación
+//cola de mem_alloc holdeados mientras hay compactación
 typedef struct {
     int pid;
     int id_segmento;
@@ -2561,27 +2409,25 @@ int quantum = 0;
 
 int main(int argc, char* argv[]) {
     saludar("kernel_scheduler");    
-//=============PARTE DE INICIALIZACION ===============   
-    //Inicializar config
+//inicializacion  
+
     t_config* config = iniciar_config(argv[1]);
     
-    //Inicializar logger
     logger = iniciar_logger();
 
     cargar_variables(config);
 
-    //Establecer conexion con kernel memory
     conectarse_a_KernelMemory(config);
 
-    //inicializo los estados y semaforos  
+    //estados y semaforos  
     inicializar_Estados_y_Semaforos();
     inicializar_mutex_kernel();
-    //Inicializa la lista de io , para guardar todas las instancias
+    //lista de io
     inicializar_io();
     inicializar_cpu();
     inicializar_listas_y_semaforos_auxiliares_de_conexion();
 
-//=============PARTE PLANIFICACION=====================
+//PLANIFICACION
 
     //inicializar planificador
     inicializarPlanificadorLargoPlazo();
@@ -2594,8 +2440,7 @@ int main(int argc, char* argv[]) {
     char* path_inicial = argv[2];
     crear_proceso_inicial(path_inicial);
 
-//============PARTE SERVIDOR Y SERVICIOS===========
-    //Inicia el servidor y se queda esperando y recibiendo clientes en multihilo
+//SERVIDOR Y SERVICIOS
     iniciar_servidor_Kernel(config);
     
     limpiar_recursos(config);
@@ -2764,27 +2609,22 @@ bool todas_cpus_libres() {
 
 void frenar_y_desalojar_cpus() {
     log_info(logger, "Iniciando freno de CPUs para compactación...");
-
-    // 1. Levantamos la barrera: ¡El Dispatcher no puede enviar nuevos procesos!
+    pthread_mutex_lock(&mutex_compactacion);
     compactacion_activada = true;
+    pthread_mutex_unlock(&mutex_compactacion);
 
-    // 2. Le disparamos una interrupción a cada CPU que esté trabajando
     pthread_mutex_lock(&mutex_cpus);
     for(int i = 0; i < list_size(lista_cpus); i++) {
         t_cpu* cpu = list_get(lista_cpus, i);
         
         if(cpu != NULL && !cpu->libre) {
-            // OJO: Usá el op_code que tengas definido en utils.h para desalojos
             enviar_interrupcion(cpu, cpu->pid_ejecutando, DESALOJO_POR_COMPACTACION); 
             log_info(logger, "Interrupción enviada a CPU %d (PID %d)", cpu->socket, cpu->pid_ejecutando);
         }
     }
     pthread_mutex_unlock(&mutex_cpus);
 
-    // 3. Nos quedamos esperando a que los hilos que atienden a las CPUs hagan su trabajo
-    // (Reciban los contextos devueltos y llamen a liberar_cpu())
     while(!todas_cpus_libres()) {
-        // Dormimos el hilo 50 milisegundos para no saturar el uso de la CPU real
         usleep(50000); 
     }
 
@@ -2851,9 +2691,12 @@ void reservar_cpu_para_syscall_larga(t_cpu* cpu, int pid){
     liberar_cpu(cpu->socket); // libre=true, pid_ejecutando=-1, sem_post(cpus_libres)
 
     // Por si esta era la última CPU que faltaba para confirmar
+    pthread_mutex_lock(&mutex_compactacion);
     if (compactacion_activada){
+        pthread_mutex_unlock(&mutex_compactacion);
         intentar_compactar();
     }
+    pthread_mutex_unlock(&mutex_compactacion);
 }
 
 // Se usa cuando la syscall larga finalmente se resuelve (CREACION_OK,
@@ -2939,7 +2782,7 @@ pthread_mutex_t mutex_procesos_creandose = PTHREAD_MUTEX_INITIALIZER;
 sem_t sem_memoria_disponible;
 
 
-// ===================== INICIALIZACION =====================
+//inicializacion
 
 void inicializar_listas_y_semaforos_auxiliares_de_conexion(){
     procesos_creandose = list_create();
@@ -2948,10 +2791,12 @@ void inicializar_listas_y_semaforos_auxiliares_de_conexion(){
     sem_init(&sem_fin_compactacion, 0, 0);
 }
 
-//===========================ENVIO==================================
+//envio
 void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
     t_paquete* paquete = crear_paquete(EJECUTAR_PROCESO);
+    pthread_mutex_lock(&(pcb->mutex_pcb));
     agregar_a_paquete(paquete, &pcb->pid, sizeof(int));
+    pthread_mutex_unlock(&(pcb->mutex_pcb));
     enviar_paquete(paquete, cpu_socket);
     eliminar_paquete(paquete);
 
@@ -2962,10 +2807,8 @@ void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
     log_info(logger, "Enviando solicitud de creación de proceso a Kernel Memory: PID=%d, Path=%s", pid, path);
     t_paquete* rutaInicial = crear_paquete(CREAR_PROCESO);
     
-    // Primero el PID, tal como lo extrae la Memoria
     agregar_a_paquete(rutaInicial, &pid, sizeof(int));
     
-    // Solo la longitud real de los caracteres
     int len = strlen(path) + 1; 
     agregar_a_paquete(rutaInicial, &len, sizeof(int));
     agregar_a_paquete(rutaInicial, path, len);
@@ -2981,7 +2824,7 @@ void enviar_suspension_a_memoria(int pid){
     eliminar_paquete(paquete);
 }
 
-//============================Helper=====================================
+//helpers
 
 char* syscall_a_string(t_syscalls syscall){
     switch (syscall)
@@ -3028,28 +2871,28 @@ void intentar_compactar()
 
     if(!compactacion_activada)
     {
-        log_info(logger,"SALE 1");
+        //log_info(logger,"SALE 1");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
 
     if(syscalls_no_bloqueantes_en_curso > 0)
     {
-        log_info(logger,"SALE 2");
+        //log_info(logger,"SALE 2");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
 
     if(!todas_cpus_libres())
     {
-        log_info(logger,"SALE 3");
+        //log_info(logger,"SALE 3");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
 
     if(confirmacion_compactacion_enviada)
     {
-        log_info(logger,"SALE 4");
+        //log_info(logger,"SALE 4");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
@@ -3058,11 +2901,8 @@ void intentar_compactar()
 
     pthread_mutex_unlock(&mutex_compactacion);
 
-    t_paquete* paquete = crear_paquete(LISTO_PARA_COMPACTAR);
-
-    enviar_paquete(paquete, fd_cliente_kernel_Memory);
-
-    eliminar_paquete(paquete);
+    op_code codigo = LISTO_PARA_COMPACTAR;
+    send(fd_cliente_kernel_Memory, &codigo, sizeof(op_code), 0);
 }
 
 static void iniciar_syscall_no_bloqueante()
@@ -3082,8 +2922,9 @@ static void finalizar_syscall_no_bloqueante()
     {
         syscalls_no_bloqueantes_en_curso--;
     }
-
+    pthread_mutex_lock(&mutex_compactacion);
     bool hay_compactacion =compactacion_activada && syscalls_no_bloqueantes_en_curso == 0 && !desalojos_enviados;
+    pthread_mutex_unlock(&mutex_compactacion);
 
     if(hay_compactacion)
     {
@@ -3134,16 +2975,19 @@ static void abortar_proceso_por_fallo_memoria(uint32_t pid, char* motivo) {
     enviar_paquete(paquete, fd_cliente_kernel_Memory);
     eliminar_paquete(paquete);
 }
-// ===================== Conexion con Kernel Memory =====================
+//conexion con memory
 t_pcb* remover_pcb_por_pid(t_list* lista, int pid)
 {
     for(int i = 0; i < list_size(lista); i++)
     {
         t_pcb* pcb = list_get(lista, i);
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         if(pcb->pid == pid)
         {
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             return list_remove(lista, i);
         }
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
     }
     return NULL;
 }
@@ -3158,7 +3002,9 @@ void* escuchar_kernel_memory(void* arg){
         }
         switch(cod_op){
             case MEMORIA_CORRUPTA:{
+                pthread_mutex_lock(&mutex_bsod);
                 bsod_activado = true;
+                pthread_mutex_unlock(&mutex_bsod);
                 manejar_bsod();
                 break;
             }
@@ -3174,12 +3020,11 @@ void* escuchar_kernel_memory(void* arg){
                 extraer_de_buffer(buffer, texto, cantidad_bytes);
                 eliminar_buffer(buffer);
 
-                // 1. Buscamos en la cola de bloqueados normal
+                //busca en cola de block
                 t_pcb* pcb = buscar_pcb_block_por_pid(pid);
                 
-                // 2. Si no está, lo buscamos en suspendidos-bloqueados
+                // 2. Si no está busca en susp block
                 if (pcb == NULL) {
-                    // Asegurate de usar el nombre real de tu función/estado
                     pcb = buscar_pcb_por_pid(pid, estado_suspend_block); 
                 }
 
@@ -3189,8 +3034,10 @@ void* escuchar_kernel_memory(void* arg){
                     agregar_a_paquete(paquete, &pid, sizeof(int));
                     agregar_a_paquete(paquete, &cantidad_bytes, sizeof(int));
                     agregar_a_paquete(paquete, texto, cantidad_bytes);
-
+                    
+                    pthread_mutex_lock(&(pcb->mutex_pcb));
                     enviar_paquete(paquete, pcb->socket_io_asignada);
+                    pthread_mutex_unlock(&(pcb->mutex_pcb));
                     eliminar_paquete(paquete);
                 } else {
                     log_warning(logger, "Recibido LECTURA_OK pero el PID %d no está bloqueado ni suspendido.", pid);
@@ -3223,13 +3070,11 @@ void* escuchar_kernel_memory(void* arg){
                 break;
             }
             case DESUSPENSION_OK:{
-            // 1. VITAL: Consumimos el paquete para que el socket no quede con basura
-            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory); // Ajustá a tu variable de socket
+            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
             uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
             eliminar_buffer(buffer);
 
-            // 2. Tu lógica original intacta
-            t_pcb* pcb = buscar_pcb_por_pid(pid_en_desuspension, estado_suspend_ready);
+            t_pcb* pcb = buscar_pcb_por_pid(pid_recibido, estado_suspend_ready);
 
             if(pcb != NULL){
                 mover_suspend_ready_a_ready(pcb);
@@ -3241,15 +3086,11 @@ void* escuchar_kernel_memory(void* arg){
             pid_en_desuspension = -1;
             pthread_mutex_unlock(&mutex_desuspension);
 
-            // 3. Tu semáforo indispensable
             sem_post(&sem_memoria_disponible);
             
             break;
         }
             case DESUSPENSION_NO:{
-                //No desuspende el proceso actual ni tampoco 
-                //activa el mediano plazo, hasta que no vuelva 
-                //a haber un evento de memoria disponible
                 pthread_mutex_lock(&mutex_desuspension);
                 desuspension_en_curso = false;
                 pid_en_desuspension = -1;
@@ -3285,7 +3126,9 @@ void* escuchar_kernel_memory(void* arg){
             break;
             }
             case COMPACTACION_FINALIZADA:{
+                pthread_mutex_lock(&mutex_compactacion);
                 compactacion_activada = false;
+                pthread_mutex_unlock(&mutex_compactacion);
                 confirmacion_compactacion_enviada = false;
 
                 pthread_mutex_lock(&mutex_compactacion);
@@ -3324,15 +3167,11 @@ void* escuchar_kernel_memory(void* arg){
                 t_pcb* pcb = buscar_pcb_block_por_pid(pid);
                 
                 if (pcb != NULL) {
-                    // Opción clásica: Estaba en RAM, pasa a READY
                     mover_block_a_ready(pcb);
                     log_info(logger, "Escritura IO finalizada -> PID %d a READY", pid);
                 } else {
                     pcb = buscar_pcb_por_pid(pid, estado_suspend_block);
                     if (pcb != NULL) {
-                        // ==========================================
-                        // OPCIÓN B: Pasa a SUSPEND_READY
-                        // ==========================================
                         mover_suspend_block_a_suspend_ready(pcb);
                         log_info(logger, "Escritura IO finalizada -> PID %d a SUSPEND_READY (Opción B)", pid);
                     }
@@ -3364,12 +3203,15 @@ void* escuchar_kernel_memory(void* arg){
 
                 t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
                 if (pcb != NULL){
+                    pthread_mutex_lock(&(pcb->mutex_pcb));
                     pcb->esperando_memoria = false;
+                    pthread_mutex_unlock(&(pcb->mutex_pcb));
                     t_cpu* cpu = buscar_cpu_reservada_para_pid(pid);
-
+                    pthread_mutex_lock(&mutex_compactacion);
                 if (cpu == NULL){
                     mover_exec_a_ready(pcb);
                 } else if (compactacion_activada){
+                    pthread_mutex_unlock(&mutex_compactacion);
                 // se disparó otra compactación mientras esperábamos: se
                 // pierde el "asiento" reservado, vuelve a la cola
                 pthread_mutex_lock(&mutex_cpus);
@@ -3378,11 +3220,16 @@ void* escuchar_kernel_memory(void* arg){
                 pthread_mutex_unlock(&mutex_cpus);
                 mover_de_exec_al_principio_de_la_cola_ready(pcb);
             } else {
+                pthread_mutex_unlock(&mutex_compactacion);
             reanudar_en_cpu_reservada(cpu, pcb);
             }
             } else {
                 pcb = buscar_pcb_ready_por_pid(pid);
-            if (pcb != NULL) pcb->esperando_memoria = false;
+                if (pcb != NULL) {
+                    pthread_mutex_lock(&(pcb->mutex_pcb));
+                    pcb->esperando_memoria = false;
+                    pthread_mutex_unlock(&(pcb->mutex_pcb));
+                }
             }
             break;
         }
@@ -3396,7 +3243,9 @@ void* escuchar_kernel_memory(void* arg){
                 if(pcb == NULL) pcb = buscar_pcb_ready_por_pid(pid);
                 if(pcb == NULL) break;
 
+                pthread_mutex_lock(&(pcb->mutex_pcb));
                 pcb->esperando_memoria = false;
+                pthread_mutex_unlock(&(pcb->mutex_pcb));
                 log_error(logger, "## (%d) Out of Memory - Enviando a EXIT", pid);
 
                 t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
@@ -3452,7 +3301,7 @@ void conectarse_a_KernelMemory(t_config* config){
     pthread_detach(hilo_memory);    
 }
 
-// ===================== Servidor del Kernel =====================
+//servidor kernel
 void iniciar_servidor_Kernel(t_config* config){
     //Busco ip y puerto de escucha
     char *ip = config_get_string_value(config, "IP_ESCUCHA_KERNEL_SCHEDULER");
@@ -3698,14 +3547,18 @@ static void handle_syscall(int socket_cliente){
         extraer_de_buffer(buffer, &tamanio, sizeof(int));
         eliminar_buffer(buffer);
 
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->esperando_memoria = true;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         // La reservamos y la "liberamos": cuenta como libre para poder
         // confirmar la compactación, pero el scheduler la salteará
         // por el flag esperando_syscall_no_bloqueante.
         reservar_cpu_para_syscall_larga(cpu, pid);
 
+        pthread_mutex_lock(&mutex_compactacion);
         if (compactacion_activada) {
+            pthread_mutex_unlock(&mutex_compactacion);
             // Ya hay compactación en curso disparada por OTRO proceso:
             // holdeamos este mem_alloc, no lo mandamos a Memoria todavía.
             t_mem_alloc_pendiente* pendiente = malloc(sizeof(t_mem_alloc_pendiente));
@@ -3720,7 +3573,7 @@ static void handle_syscall(int socket_cliente){
             log_info(logger, "## (%d) MEM_ALLOC holdeado: compactación en curso", pid);
         break;
     }
-
+    pthread_mutex_unlock(&mutex_compactacion);
     t_paquete* a_enviar = crear_paquete(CREAR_SEGMENTO);
     agregar_a_paquete(a_enviar, &pid, sizeof(int));
     agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
@@ -3739,12 +3592,18 @@ static void handle_syscall(int socket_cliente){
         agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
 
         enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
+
+        sem_post(&sem_memoria_disponible);
         
         if(buscar_cpu_por_socket(socket_cliente) == NULL){
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             mover_exec_a_ready(pcb);
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
         }
         else {
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             enviar_proceso_a_cpu(socket_cliente, pcb);
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
         }
 
         eliminar_paquete(a_enviar);
@@ -3756,9 +3615,11 @@ static void handle_syscall(int socket_cliente){
         int milisegundos;
         extraer_de_buffer(buffer, &milisegundos, sizeof(int));
         
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->milisegundos = milisegundos;
         pcb->tipo_de_io = IO_SLEEP;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         mover_exec_a_block(pcb);
 
@@ -3773,10 +3634,12 @@ static void handle_syscall(int socket_cliente){
         extraer_de_buffer(buffer,&direccion,sizeof(uint32_t));
         extraer_de_buffer(buffer,&cantidadBytes,sizeof(int));
 
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->cantidad_de_Bytes = cantidadBytes;
         pcb->registro_direccion_logica = direccion;
         pcb->tipo_de_io = IO_STDIN;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         mover_exec_a_block(pcb);
 
@@ -3788,14 +3651,15 @@ static void handle_syscall(int socket_cliente){
         int cantidadBytes;
         uint32_t direccion;
 
-        // INVERTIMOS LA EXTRACCIÓN (Ahora coinciden CPU y Scheduler)
         extraer_de_buffer(buffer, &direccion, sizeof(uint32_t));
         extraer_de_buffer(buffer, &cantidadBytes, sizeof(int));
 
+        pthread_mutex_lock(&(pcb->mutex_pcb));
         pcb->cantidad_de_Bytes = cantidadBytes;
-        pcb->registro_direccion_logica = direccion; // Ya contiene la lógica real
+        pcb->registro_direccion_logica = direccion;
         pcb->tipo_de_io = IO_STDOUT;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
+        pthread_mutex_unlock(&(pcb->mutex_pcb));
 
         mover_exec_a_block(pcb);
         liberar_cpu(socket_cliente);
@@ -3840,7 +3704,11 @@ void *atender_cliente(void* args){
     free(args);
 
     while(1){
-        if (bsod_activado){break;}
+        pthread_mutex_lock(&mutex_bsod);
+        if (bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
+            break;}
+        pthread_mutex_unlock(&mutex_bsod);
 
         op_code cod_op;
 
@@ -4042,8 +3910,8 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
             extraer_de_buffer(buffer, bytes, cantidadDeBytes);
 
             t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
-            agregar_a_paquete(paquete, &(pcb->pid), sizeof(int)); // ¡FALTABA EL PID!
-            agregar_a_paquete(paquete, &(pcb->registro_direccion_logica), sizeof(uint32_t)); // (Que ahora guarda la Lógica gracias al Paso 2)
+            agregar_a_paquete(paquete, &(pcb->pid), sizeof(int));
+            agregar_a_paquete(paquete, &(pcb->registro_direccion_logica), sizeof(uint32_t));
             agregar_a_paquete(paquete, &cantidadDeBytes, sizeof(int));
             agregar_a_paquete(paquete, bytes, cantidadDeBytes);
             
@@ -4065,6 +3933,7 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
 //HELPER
 
 static void limpiarPcb(t_pcb *pcb){
+    pthread_mutex_lock(&(pcb->mutex_pcb));
     free(pcb->cadena_Bytes); 
     pcb->cadena_Bytes= NULL;
     pcb->registro_direccion_logica = 0;
@@ -4073,6 +3942,7 @@ static void limpiarPcb(t_pcb *pcb){
     pcb->tipo_de_io = IO_NINGUNA;
     pcb->estado_de_bloqueo = NO_BLOCK;
     pcb->socket_io_asignada = -1;
+    pthread_mutex_unlock(&(pcb->mutex_pcb));
 }
 
 void finalizar_io_pcb(t_pcb* pcb)
@@ -4195,9 +4065,12 @@ void* gestionar_io(void* arg){
     t_list* lista_io = obtener_lista_io(tipo);
 
     while(1){
+        pthread_mutex_lock(&mutex_bsod);
         if(bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
         
         if (tipo == IO_SLEEP) {
             sem_wait(&procesosBlockeadosPorIO_Sleep);
@@ -4234,23 +4107,30 @@ void* gestionar_io(void* arg){
         switch (tipo)
         {
         case IO_SLEEP:
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             agregar_a_paquete(a_enviar, &(pcb->milisegundos), sizeof(int));
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             enviar_paquete(a_enviar,io->socket);
             eliminar_paquete(a_enviar);
             break;
         case IO_STDIN:
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             agregar_a_paquete(a_enviar, &(pcb->cantidad_de_Bytes), sizeof(int));
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             enviar_paquete(a_enviar, io->socket);
             eliminar_paquete(a_enviar);
             break;
         case IO_STDOUT:
             t_paquete* memoria= crear_paquete(LECTURA_MEMORIA);
+            pthread_mutex_lock(&(pcb->mutex_pcb));
             agregar_a_paquete(memoria, &(pcb->pid), sizeof(int)); //[pid][direccion][cantidadBytes]
             agregar_a_paquete(memoria,&(pcb->registro_direccion_logica), sizeof(uint32_t));
             agregar_a_paquete(memoria, &(pcb->cantidad_de_Bytes), sizeof(int));
+            pthread_mutex_unlock(&(pcb->mutex_pcb));
             enviar_paquete(memoria, fd_cliente_kernel_Memory);
             
             eliminar_paquete(memoria);
+            eliminar_paquete(a_enviar);
             break;
         default:
             break;
@@ -4321,9 +4201,9 @@ typedef struct {
     int             pid;
     int             prioridad;
     int             prioridad_original;
-//========Para IO============    
+//IO   
     int             cantidad_de_Bytes; //paara stddin
-    uint32_t        registro_direccion_logica;//Direccion fisica
+    uint32_t        registro_direccion_logica;
     int             milisegundos;//para sleep
     char*           cadena_Bytes; //para stdout
 
@@ -4335,6 +4215,7 @@ typedef struct {
     estado_proceso  estado;
     bool            suspension_cancelada;
     bool            esperando_memoria;
+    pthread_mutex_t mutex_pcb;
 } t_pcb;
 
 #endif
@@ -4753,6 +4634,7 @@ t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->estado = NEW;
     pcb->suspension_cancelada = false;
     pcb->esperando_memoria = false;
+    pthread_mutex_init(&(pcb->mutex_pcb), NULL);
     return pcb;
 }
 
@@ -4760,7 +4642,6 @@ void crear_proceso_inicial(char* path) {
     int pid_inicial = pid_counter;
     pid_counter++; 
     
-    // Le pasamos el PID dinámico (que la primera vez valdrá 0)
     inicializar_creacion_de_proceso(pid_inicial, 0, path);
 }
 
@@ -4769,10 +4650,13 @@ void* planificador_largo_plazo(void* arg){
     (void)arg;
     while(1){
         sem_wait(&procesosEnNew);
+        pthread_mutex_lock(&mutex_bsod);
         if (bsod_activado)
         {
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
         pthread_mutex_lock(&mutex_new);
         t_pcb* pcb = list_get(estado_new->procesos,0);
         pthread_mutex_unlock(&mutex_new);
@@ -4843,8 +4727,12 @@ void* planificador_mediano_plazo(void* arg) {
     while (1) {
         // Esperar que haya memoria disponible
         sem_wait(&sem_memoria_disponible);
-
-        if (bsod_activado) break;
+        pthread_mutex_lock(&mutex_bsod);
+        if (bsod_activado){ 
+            pthread_mutex_unlock(&mutex_bsod);
+            break;
+        }
+        pthread_mutex_unlock(&mutex_bsod);
 
         // Verificar si hay algo que desuspender antes de intentar
         pthread_mutex_lock(&mutex_suspend_ready);
@@ -5001,24 +4889,31 @@ void* planificador_corto_plazo(void* arg){
     (void)arg;
 
     while(1){
-        
+        pthread_mutex_lock(&mutex_compactacion);
         if (compactacion_activada)
         {
+            pthread_mutex_unlock(&mutex_compactacion);
             sem_wait(&sem_fin_compactacion);
             continue;
         }
+        pthread_mutex_unlock(&mutex_compactacion);
 
         sem_wait(&procesosEnReady);
 
+        pthread_mutex_lock(&mutex_bsod);
         if(bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
 
         sem_wait(&cpus_libres);
-
+        pthread_mutex_lock(&mutex_bsod);
         if(bsod_activado){
+            pthread_mutex_unlock(&mutex_bsod);
             break;
         }
+        pthread_mutex_unlock(&mutex_bsod);
 
         t_pcb* pcb = seleccionar_siguiente_proceso();
 
@@ -5049,8 +4944,10 @@ void* planificador_corto_plazo(void* arg){
 
         mover_ready_a_exec(pcb);
 
+        pthread_mutex_lock(&mutex_cpus);
         cpu->pid_ejecutando = pcb->pid;
         cpu->rafaga_id++;
+        pthread_mutex_unlock(&mutex_cpus);
 
         enviar_proceso_a_cpu(cpu->socket,pcb);
 
@@ -5248,13 +5145,16 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
     if (proceso == NULL || cola_origen == NULL || cola_destino == NULL){
         return;
     }
-    pthread_mutex_t* mutex_origen = obtener_mutex_de_estado(cola_origen->estado);
+    pthread_mutex_lock(&(proceso->mutex_pcb));
 
+    pthread_mutex_t* mutex_origen = obtener_mutex_de_estado(cola_origen->estado);
     pthread_mutex_t* mutex_destino = obtener_mutex_de_estado(cola_destino->estado);
 
     if (mutex_origen == NULL || mutex_destino == NULL) {
+        pthread_mutex_unlock(&(proceso->mutex_pcb));   // <-- agregar esto
         return;
     }
+
 
     //Sacamos el proceso de la cola origen
     pthread_mutex_lock(mutex_origen);
@@ -5289,6 +5189,7 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
         list_add(cola_destino->procesos,proceso);
      }
     pthread_mutex_unlock(mutex_destino);
+    pthread_mutex_unlock(&(proceso->mutex_pcb));
     log_info(logger, "## (%d) Pasa del estado %s al estado %s",proceso->pid, estado_a_string(cola_origen->estado), estado_a_string(cola_destino->estado));
 }
 
@@ -5389,17 +5290,6 @@ static void verificar_desalojo_por_prioridad(t_pcb* nuevoEnReady){
 
 }
 
-/*
-NEW->READY    
-READY->EXIT  
-READY->EXEC   
-EXEC->READY   
-EXEC->BLOCK   
-EXEC->EXIT    
-BLOCK->READY  
-BLOCK->EXIT   
-*/
-
 void agregar_a_new(t_pcb *proceso){
     proceso->estado = NEW;
     pthread_mutex_lock(&mutex_new);
@@ -5450,8 +5340,9 @@ static void* temporizador_suspension(void* arg)
 
     bool suspender = false;
 
+    pthread_mutex_lock(&(pcb->mutex_pcb));
     pthread_mutex_lock(&mutex_block);
-
+    
     // Si sigue bloqueado en el mismo ciclo y no fue cancelado, se suspende
     // sin excepciones (SLEEP, MUTEX, STDIN o STDOUT). Con direcciones lógicas,
     // la traducción a física se resuelve en Kernel Memory recién en el momento
@@ -5464,7 +5355,8 @@ static void* temporizador_suspension(void* arg)
     }
 
     pthread_mutex_unlock(&mutex_block);
-
+    pthread_mutex_unlock(&(pcb->mutex_pcb));
+    
     if(suspender)
     {
         log_info(logger,"## (%d) Pasa del estado BLOCK al estado SUSP_BLOCK", pcb->pid);
@@ -5492,11 +5384,13 @@ void iniciar_timer_suspension(t_pcb* pcb, int ciclo)
 }
 
 void mover_exec_a_block(t_pcb* proceso) {
+    pthread_mutex_lock(&(proceso->mutex_pcb));
     proceso->suspension_cancelada = false;
     proceso->ciclo_bloqueo++;
     int mi_ciclo = proceso->ciclo_bloqueo;
+    pthread_mutex_unlock(&(proceso->mutex_pcb));
     mover_proceso(proceso, estado_exec, estado_block);
-    
+
     iniciar_timer_suspension(proceso, mi_ciclo);
 
     // Postear el semáforo correcto según el motivo de bloqueo
@@ -5637,18 +5531,20 @@ void mover_todos_a_exit(t_estado* estado){
 //HELPERS
 
 t_pcb* buscar_pcb_por_pid(int pid, t_estado* estado){
+    pthread_mutex_t* mutex = obtener_mutex_de_estado(estado->estado);
     t_pcb* pcb = NULL;
-    for(int i = 0; i < list_size(estado->procesos); i++){
-        t_pcb* actual =list_get(estado->procesos,i);
 
-        if(actual == NULL){
-            continue;
-        }
-        if(actual->pid == pid){
+    if (mutex != NULL) pthread_mutex_lock(mutex);
+
+    for(int i = 0; i < list_size(estado->procesos); i++){
+        t_pcb* actual = list_get(estado->procesos, i);
+        if(actual != NULL && actual->pid == pid){
             pcb = actual;
             break;
         }
     }
+
+    if (mutex != NULL) pthread_mutex_unlock(mutex);
     return pcb;
 }
 
@@ -5806,25 +5702,20 @@ bool check_interrupt() {
     bool desalojar = false;
     op_code operacion;
 
-    // 1. Miramos el socket de reojo. 
     // DONTWAIT: Si no hay nada, devuelve -1 al instante y el ciclo sigue.
     // PEEK: Copia los datos pero los deja en el socket por si no nos sirven.
     int bytes = recv(fd_kernel_scheduler, &operacion, sizeof(op_code), MSG_PEEK | MSG_DONTWAIT);
 
-    // 2. Si detectamos una interrupción en el "buzón"...
     if (bytes > 0 && (operacion == INTERRUPCION_FIN_DE_QUANTUM || 
                       operacion == INTERRUPCION_DESALOJO_POR_PRIORIDAD || 
                       operacion == INTERRUPCION_DESALOJO_POR_COMPACTACION)) {
 
-        // 3. ¡Ahora sí la sacamos del socket de verdad!
         recv(fd_kernel_scheduler, &operacion, sizeof(op_code), MSG_WAITALL);
 
-        // 4. Consumimos el resto del paquete
         t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
         uint32_t pid_a_interrumpir = extraer_uint32_del_buffer(buffer);
         eliminar_buffer(buffer);
 
-        // 5. Chequeamos que sea para nosotros
         if (pid_a_interrumpir == pcb_actual->pid) {
             log_info(logger, "Atendiendo interrupción %d. Desalojando PID: %d", operacion, pcb_actual->pid);
             
@@ -5915,7 +5806,6 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
         
         send(fd_kernel_scheduler, &identificador_real, sizeof(int), 0);
         
-        // 3. Esperamos el OK del Scheduler para no desalinear los sockets
         int respuesta_scheduler;
         recv(fd_kernel_scheduler, &respuesta_scheduler, sizeof(int), MSG_WAITALL);
         
@@ -5946,7 +5836,6 @@ void limpiar_recursos(t_log* logger, t_config* config) {
     if (config != NULL) {
         config_destroy(config);
     }
-    // Cerrar conexiones si están abiertas
     if (fd_kernel_memory != -1) {
         close(fd_kernel_memory);
     }
@@ -5961,7 +5850,6 @@ void limpiar_recursos(t_log* logger, t_config* config) {
 t_pcb* deserializar_pcb(t_buffer* buffer) {
     t_pcb* pcb = malloc(sizeof(t_pcb));
 
-    // 1. Extraemos lo estático (PID y Registros)
     pcb->pid = extraer_uint32_del_buffer(buffer);
     pcb->registros.pc = extraer_uint32_del_buffer(buffer);
     pcb->registros.ax = extraer_uint32_del_buffer(buffer);
@@ -5974,25 +5862,17 @@ t_pcb* deserializar_pcb(t_buffer* buffer) {
     pcb->registros.edx = extraer_uint32_del_buffer(buffer);
     pcb->registros.si = extraer_uint32_del_buffer(buffer);
     pcb->registros.di = extraer_uint32_del_buffer(buffer);
-
-    // 2. Extraemos el tamaño de la lista
     uint32_t cantidad_segmentos = extraer_uint32_del_buffer(buffer);
     
-    // 3. Inicializamos la lista vacía usando la función de las commons
     pcb->tabla_segmentos = list_create();
 
-    // 4. Bucle dinámico: Damos tantas vueltas como segmentos haya
     for (int i = 0; i < cantidad_segmentos; i++) {
-        
-        // Reservamos memoria para un segmento nuevo
         t_segmento* nuevo_segmento = malloc(sizeof(t_segmento));
         
-        // Extraemos sus 3 datos (OJO: tiene que ser en el mismo orden que los mandó Memoria)
         nuevo_segmento->id = extraer_uint32_del_buffer(buffer);
         nuevo_segmento->direccion_base = extraer_uint32_del_buffer(buffer);
         nuevo_segmento->tamanio = extraer_uint32_del_buffer(buffer);
         
-        // Lo agregamos a la lista del pcb
         list_add(pcb->tabla_segmentos, nuevo_segmento);
     }
 
@@ -6004,7 +5884,6 @@ int main(int argc, char* argv[]) {
     lista_sticks = list_create();
     config_name = argv[1];
     int id = atoi(argv[2]);
-    // Asegurate de que logger sea global si lo usás en fetch.c
     logger = log_create("cpu.log", "CPU", 1, LOG_LEVEL_INFO);
     t_config* config = config_create(config_name);
 
@@ -6016,9 +5895,7 @@ int main(int argc, char* argv[]) {
 
     conectarse_a_servidores(config, logger, id);
 
-    // ==============================================================
-    // EL CICLO PRINCIPAL DE LA CPU
-    // ==============================================================
+    // ciclo principal de cpu
 while (1) {
     log_info(logger, "CPU ociosa. Esperando PID del Kernel Scheduler...");
 
@@ -6032,13 +5909,13 @@ while (1) {
 
         t_paquete* peticion_contexto = crear_paquete(SOLICITUD_CONTEXTO);
         agregar_a_paquete(peticion_contexto, &pid_recibido, sizeof(uint32_t));
-        log_info(logger, "DEBUG RED: fd_kernel_scheduler vale %d y fd_kernel_memory vale %d", fd_kernel_scheduler, fd_kernel_memory);
+        //log_info(logger, "DEBUG RED: fd_kernel_scheduler vale %d y fd_kernel_memory vale %d", fd_kernel_scheduler, fd_kernel_memory);
         enviar_paquete(peticion_contexto, fd_kernel_memory);
         log_info(logger, "Enviada solicitud de contexto para PID: %d a Kernel Memory", pid_recibido);
         eliminar_paquete(peticion_contexto);
 
         op_code rta_memoria = recibir_operacion(fd_kernel_memory);
-        log_info(logger, "DEBUG RED: Operación recibida de Kernel Memory: %d", rta_memoria);
+        //log_info(logger, "DEBUG RED: Operación recibida de Kernel Memory: %d", rta_memoria);
         if (rta_memoria == CONTEXTO_EJECUCION) {
             t_buffer* buffer_memoria = recibir_buffer(fd_kernel_memory);
             pcb_actual = deserializar_pcb(buffer_memoria);
@@ -6067,8 +5944,6 @@ while (1) {
     } else if (operacion_kernel == INTERRUPCION_FIN_DE_QUANTUM ||
                operacion_kernel == INTERRUPCION_DESALOJO_POR_PRIORIDAD ||
                operacion_kernel == INTERRUPCION_DESALOJO_POR_COMPACTACION) {
-        // CPU ya estaba ociosa, la interrupción llegó tarde (race condition normal)
-        // HAY QUE leer el buffer igual para no corromper el socket
         t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
         uint32_t pid_interrumpido = extraer_uint32_del_buffer(buffer);
         eliminar_buffer(buffer);
@@ -6168,7 +6043,7 @@ int obtener_direccion_fisica(uint32_t dir_logica, uint32_t bytes_a_operar) {
         actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
         
         // 2. Armamos el paquete para avisarle al Scheduler que este proceso murió
-        t_paquete* paquete = crear_paquete(DESALOJO_POR_SEG_FAULT); // Usá el enum que tengas definido
+        t_paquete* paquete = crear_paquete(DESALOJO_POR_SEG_FAULT);
         agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
         enviar_paquete(paquete, fd_kernel_scheduler);
         eliminar_paquete(paquete);
@@ -6176,7 +6051,7 @@ int obtener_direccion_fisica(uint32_t dir_logica, uint32_t bytes_a_operar) {
         // 3. Levantamos una bandera global para frenar el ciclo de la CPU
         desalojo_por_error = true; 
         
-        // 4. Retornamos -1 para que la instrucción (MOV_IN, COPY_MEM) aborte su ejecución local
+        // 4. Retornamos -1 para que la instrucción aborte su ejecución local
         return -1; 
     }
     
@@ -6261,17 +6136,15 @@ uint32_t leer_registro(char* nombre_registro) {
 
 t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
     
-    // 1. Buscamos en nuestra lista local primero (¡Súper rápido!)
+    // 1. Buscamos en nuestra lista local primero
     for (int i = 0; i < list_size(lista_sticks); i++) {
         t_info_stick* stick = list_get(lista_sticks, i);
         if (dir_fisica >= stick->base && dir_fisica < stick->limite) {
-            return stick; // ¡Lo encontramos!
+            return stick;
         }
     }
 
-    // =================================================================
-    // 2. SI LLEGAMOS ACÁ, NO TENEMOS EL STICK. SE LO PEDIMOS AL KERNEL.
-    // =================================================================
+    // le pedimos el stick a kernel memory
     log_info(logger, "Stick desconocido para la dir %d. Consultando al Kernel Memory...", dir_fisica);
 
     t_paquete* paquete = crear_paquete(CONSULTA_STICK_POR_DIRECCION);
@@ -6284,7 +6157,6 @@ t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
     if (rta == RESPUESTA_STICK_INFO) {
         t_buffer* buffer = recibir_buffer(fd_kernel_memory);
         
-        // El Kernel nos manda todos los datos para conectarnos
         char* ip_nuevo_stick = extraer_string_de_buffer(buffer);
         char* puerto_nuevo_stick = extraer_string_de_buffer(buffer);
         uint32_t base = extraer_uint32_del_buffer(buffer);
@@ -6292,11 +6164,10 @@ t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
         uint32_t tamanio = extraer_uint32_del_buffer(buffer);
         eliminar_buffer(buffer);
 
-        // 3. ¡Nos conectamos en vivo al nuevo módulo!
         int nuevo_fd = crear_conexion(ip_nuevo_stick, puerto_nuevo_stick);
         
         if (nuevo_fd != -1) {
-            /* Opcional: Mandarle un Handshake_CPU al nuevo stick
+            /* mandar handshake al stick
             op_code id = HANDSHAKE_CPU;
             send(nuevo_fd, &id, sizeof(op_code), 0);
             op_code rta_hs = recibir_operacion(fd_memory_stick);
@@ -6304,20 +6175,17 @@ t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
                 log_warning(logger, "El Memory Stick no respondió el handshake correctamente.");
             }*/
 
-            // 4. Lo registramos en nuestra lista global para no tener que volver a preguntar
             t_info_stick* nuevo_stick = malloc(sizeof(t_info_stick));
             nuevo_stick->socket_fd = nuevo_fd;
             nuevo_stick->base = base;
             nuevo_stick->limite = limite;
             nuevo_stick->tamanio = tamanio;
-            // Podrías ponerle un ID autoincremental local
             nuevo_stick->id = list_size(lista_sticks); 
             
             list_add(lista_sticks, nuevo_stick);
             
             log_info(logger, "Nuevo Stick conectado exitosamente y agregado al mapa.");
             
-            // Liberamos la memoria de los strings que nos mandó el Kernel
             free(ip_nuevo_stick);
             free(puerto_nuevo_stick);
 
@@ -6329,7 +6197,6 @@ t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
             return NULL;
         }
     } else {
-        // Si el Kernel responde ERROR_DIRECCION_INVALIDA, significa que literal no hay RAM suficiente
         log_error(logger, "El Kernel informó que la dirección %d no existe físicamente.", dir_fisica);
         return NULL;
     }
@@ -6344,16 +6211,13 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
 
     while (bytes_restantes > 0) {
         
-        // 1. ENRUTAMIENTO
         t_info_stick* stick_actual = buscar_stick_por_direccion(dir_actual);
         
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no existe en ningún Memory Stick.", dir_actual);
             
-            // -- MANEJO DE ERROR FATAL --
-            free(buffer_consolidado); // 1. Liberar memoria
+            free(buffer_consolidado);
             
-            // 2. Desalojar
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
             t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO); // (Ajustá este enum al tuyo)
@@ -6363,11 +6227,9 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
             
             desalojo_por_error = true; 
             
-            // 3. Abortar
             return NULL; 
         }
 
-        // 2. MATEMÁTICA NUEVA
         uint32_t espacio_libre_en_stick = stick_actual->limite - dir_actual;
         
         uint32_t bytes_a_pedir_ahora;
@@ -6382,7 +6244,6 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
 
         uint32_t offset_local = dir_actual - stick_actual->base;
 
-        // 3. OPERATORIA DE RED
         t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
         agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
@@ -6391,19 +6252,14 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
         enviar_paquete(paquete, stick_actual->socket_fd); 
         eliminar_paquete(paquete);
 
-        // ==========================================================
-        // 4. RECIBIMOS LA RESPUESTA REAL Y CONSOLIDAMOS
-        // ==========================================================
         op_code rta = recibir_operacion(stick_actual->socket_fd);
         
         if (rta == LECTURA_OK) {
             t_buffer* buffer = recibir_buffer(stick_actual->socket_fd);
             
-            // 1. Extraemos los metadatos en el MISMO ORDEN que los metió el Stick
             uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
             uint32_t tamanio_recibido = extraer_uint32_del_buffer(buffer);
             
-            // 2. Ahora sí, el puntero del buffer está parado en los datos reales
             void* fragmento_recibido = malloc(bytes_a_pedir_ahora);
             extraer_de_buffer(buffer, fragmento_recibido, bytes_a_pedir_ahora);
             eliminar_buffer(buffer);
@@ -6414,7 +6270,6 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
         } else {
             log_error(logger, "Error al leer del Memory Stick ID %d", stick_actual->id);
             
-            // -- MANEJO DE ERROR FATAL (Idéntico al de arriba) --
             free(buffer_consolidado);
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
@@ -6427,7 +6282,6 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
             return NULL;
         }
 
-        // Actualización para la siguiente vuelta
         bytes_restantes -= bytes_a_pedir_ahora;
         dir_actual += bytes_a_pedir_ahora; 
         bytes_ya_leidos += bytes_a_pedir_ahora;
@@ -6443,12 +6297,10 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
 
     while (bytes_restantes > 0) {
         
-        // 1. ENRUTAMIENTO: Buscamos qué stick tiene esta dirección
         t_info_stick* stick_actual = buscar_stick_por_direccion(dir_actual);
         
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no existe para escribir.", dir_actual);
-            // -- MANEJO DE ERROR FATAL (Idéntico al de arriba) --
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
             t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO);
@@ -6460,7 +6312,6 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
             return;
         }
 
-        // 2. MATEMÁTICA: Vemos cuánto podemos meter en este stick
         uint32_t espacio_libre_en_stick = stick_actual->limite - dir_actual;
         
         uint32_t bytes_a_enviar_ahora;
@@ -6473,13 +6324,11 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         log_info(logger, "Escribiendo fragmento: %d bytes en la dir %d (Stick ID: %d)", 
                  bytes_a_enviar_ahora, dir_actual, stick_actual->id);
 
-        // 3. REBANADO: Copiamos solo la porción de datos que nos toca enviar ahora
         void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
         memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
 
         uint32_t offset_local = dir_actual - stick_actual->base;
 
-        // 4. OPERATORIA DE RED: Armamos el paquete y lo mandamos a este stick
         t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
@@ -6487,15 +6336,13 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         
         enviar_paquete(paquete, stick_actual->socket_fd);
         eliminar_paquete(paquete);
-        free(fragmento_a_enviar); // Ya lo metimos en el paquete, lo liberamos
+        free(fragmento_a_enviar);
 
-        // 5. ESPERAMOS CONFIRMACIÓN
         op_code rta = recibir_operacion(stick_actual->socket_fd);
         if (rta != ESCRITURA_OK) {
             log_error(logger, "Fallo al confirmar escritura en Memory Stick ID %d", stick_actual->id);
             log_warning(logger, "Respuesta: %d.", rta);
             
-            // -- MANEJO DE ERROR FATAL (Replicado) --
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
             t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO);
@@ -6507,7 +6354,6 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
             return;
         }
 
-        // 6. Actualizamos variables para la siguiente vuelta
         bytes_restantes -= bytes_a_enviar_ahora;
         dir_actual += bytes_a_enviar_ahora;
         bytes_ya_enviados += bytes_a_enviar_ahora;
@@ -6544,7 +6390,6 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
     uint32_t dir_logica = pcb_actual->registros.si;
     uint32_t dir_fisica = 0;
 
-    // 1. Traducción (MMU)
     if (requiere_traduccion) {
         int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_leer);
         if (resultado_traduccion == -1) return; // Hubo SEG_FAULT, cortamos ejecución
@@ -6553,16 +6398,13 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
         dir_fisica = dir_logica; // Si no hay paginación/segmentación, la lógica es la física
     }
 
-    // 2. MAGIA: Lectura consolidada (1 o N Memory Sticks, la función lo resuelve)
     void* datos_crudos = leer_memoria_consolidada(dir_fisica, bytes_a_leer);
     if (datos_crudos == NULL) return; // Falló la lectura física
 
-    // 3. Convertimos los bytes crudos a un número (rellenando con ceros si es de 1 byte)
     uint32_t valor_final = 0;
     memcpy(&valor_final, datos_crudos, bytes_a_leer);
-    free(datos_crudos); // ¡No te olvides de liberar la memoria temporal!
+    free(datos_crudos);
 
-    // 4. Guardamos en la CPU
     escribir_valor_registro(registro_destino, valor_final);
     
     log_info(logger, "MOV_IN exitoso. Se guardó %d en %s", valor_final, registro_destino);
@@ -6581,7 +6423,6 @@ void mov_out(char* registro_origen, bool requiere_traduccion) {
     uint32_t dir_logica = pcb_actual->registros.di;
     uint32_t dir_fisica = 0;
 
-    // 1. Traducción (MMU)
     if (requiere_traduccion) {
         int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_escribir);
         if (resultado_traduccion == -1) return; // Hubo SEG_FAULT
@@ -6590,8 +6431,6 @@ void mov_out(char* registro_origen, bool requiere_traduccion) {
         dir_fisica = dir_logica;
     }
 
-    // 2. MAGIA: Escritura consolidada
-    // Le pasamos la dirección de memoria de nuestra variable local 'valor_a_escribir'
     escribir_memoria_consolidada(dir_fisica, &valor_a_escribir, bytes_a_escribir);
 
     log_info(logger, "MOV_OUT exitoso. Se escribió %d en Dir Física %d", valor_a_escribir, dir_fisica);
@@ -6645,7 +6484,6 @@ void jnz(char* registro, char* instruccion) {
 }
 
 void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
-    // 1. El tamaño a copiar es el valor GUARDADO adentro del registro
     uint32_t bytes_a_copiar = leer_valor_registro(registro_tamanio);
     
     uint32_t dir_logica_origen = pcb_actual->registros.si;
@@ -6654,29 +6492,24 @@ void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
     uint32_t dir_fisica_origen = 0;
     uint32_t dir_fisica_destino = 0;
 
-    // 2. Doble Traducción (MMU)
     if (requiere_traduccion) {
         int resultado_origen = obtener_direccion_fisica(dir_logica_origen, bytes_a_copiar);
-        if (resultado_origen == -1) return; // SEG FAULT en Lectura
+        if (resultado_origen == -1) return;
         dir_fisica_origen = (uint32_t)resultado_origen;
 
         int resultado_destino = obtener_direccion_fisica(dir_logica_destino, bytes_a_copiar);
-        if (resultado_destino == -1) return; // SEG FAULT en Escritura
+        if (resultado_destino == -1) return;
         dir_fisica_destino = (uint32_t)resultado_destino;
     } else {
         dir_fisica_origen = dir_logica_origen;
         dir_fisica_destino = dir_logica_destino;
     }
 
-    // 3. LA OPERACIÓN (Lectura y Escritura consolidadas)
-    // Traemos los datos desde el origen...
     void* datos_temporales = leer_memoria_consolidada(dir_fisica_origen, bytes_a_copiar);
     
     if (datos_temporales != NULL) {
-        // ...y los mandamos a escribir al destino
         escribir_memoria_consolidada(dir_fisica_destino, datos_temporales, bytes_a_copiar);
-        
-        // Limpiamos el transporte
+
         free(datos_temporales);
         
         log_info(logger, "COPY_MEM exitoso. %d bytes copiados de %d a %d", 
@@ -6685,8 +6518,6 @@ void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
 
     aumentar_pc();
 }
-
-// SYSCALLS
 
 void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free) {
     if(sleep_mem_free == SLEEP)
@@ -6697,24 +6528,21 @@ void syscall_sleep_mem_free(uint32_t entero_a_enviar, t_syscalls sleep_mem_free)
 
     aumentar_pc();
 
-    // 2. Guardamos los registros actualizados en Memoria
     actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
 
-    // 3. Armamos el paquete con el formato pedido: [codOp][Syscall][Datos_necesarios]
+    //[codOp][Syscall][Datos_necesarios]
     t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
 
     t_syscalls codigo_syscall = sleep_mem_free;
     agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
 
-    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    // [Datos_necesarios]
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
     agregar_a_paquete(paquete, &entero_a_enviar, sizeof(int));
 
-    // 4. Enviamos al Kernel Scheduler y limpiamos
     enviar_paquete(paquete, fd_kernel_scheduler);
     eliminar_paquete(paquete);
 
-    // 5. Levantamos la bandera para romper el ciclo de instrucción
     desalojo_por_syscall = true;
 }
 
@@ -6729,12 +6557,10 @@ void syscall_mutex(char* nombre_mutex, t_syscalls mutex_op) {
         log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MUTEX_CREATE", nombre_mutex);
     }
 
-    // 1. PC++ y guardar contexto
     aumentar_pc();
 
     actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
 
-    // 2. Armamos el paquete
     t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
 
     t_syscalls codigo_syscall = mutex_op;
@@ -6743,16 +6569,13 @@ void syscall_mutex(char* nombre_mutex, t_syscalls mutex_op) {
     // [Datos_necesarios]
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
     
-    // Al mandar strings, siempre hay que mandar el tamaño + 1 (por el \0)
     uint32_t longitud_nombre = strlen(nombre_mutex) + 1;
     agregar_a_paquete(paquete, &longitud_nombre, sizeof(uint32_t));
     agregar_a_paquete(paquete, nombre_mutex, longitud_nombre);
 
-    // 3. Enviamos
     enviar_paquete(paquete, fd_kernel_scheduler);
     eliminar_paquete(paquete);
     
-    // 4. Levantamos bandera
     desalojo_por_syscall = true;
 }
 
@@ -6764,89 +6587,71 @@ void syscall_stdin_out(char* registro_dir_logica, char* registro_tamanio, t_sysc
         log_info(logger, "## PID: %d - Ejecutando: %s - %s %s", pcb_actual->pid, "STDOUT", registro_dir_logica, registro_tamanio);
     }
 
-    // 1. PC++ y guardar contexto
     aumentar_pc();
 
     actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
 
-    //obtener tamanio y direcciones
     uint32_t dir_logica = leer_registro(registro_dir_logica);
     uint32_t tamanio = leer_registro(registro_tamanio);
 
-    // 2. Armamos el paquete
     t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
 
     t_syscalls codigo_syscall = in_out;
     agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
 
-    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    // [Datos_necesarios]
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
     agregar_a_paquete(paquete, &dir_logica, sizeof(uint32_t));
     agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
 
-    // 3. Enviamos
     enviar_paquete(paquete, fd_kernel_scheduler);
     eliminar_paquete(paquete);
     
-    // 4. Levantamos bandera
     desalojo_por_syscall = true;
 }
 
 void syscall_mem_alloc(uint32_t id_segmento, uint32_t tamanio) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %d %d", pcb_actual->pid, "MEM_ALLOC", id_segmento, tamanio);
 
-    // 1. PC++ y guardar contexto
     aumentar_pc();
 
     actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
 
-    // 2. Armamos el paquete
     t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
 
     t_syscalls codigo_syscall = MEM_ALLOC;
     agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
 
-    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    // [Datos_necesarios]
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
     agregar_a_paquete(paquete, &id_segmento, sizeof(int));
     agregar_a_paquete(paquete, &tamanio, sizeof(int));
 
-    // 3. Enviamos
     enviar_paquete(paquete, fd_kernel_scheduler);
     eliminar_paquete(paquete);
     
-    // 4. Levantamos bandera
     desalojo_por_syscall = true;
 }
 
 void syscall_init_proc(char* archivo_instrucciones, uint32_t prioridad) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %s %d", pcb_actual->pid, "INIT_PROC", archivo_instrucciones, prioridad);
 
-    // 1. PC++ y guardar contexto
     aumentar_pc();
     actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
 
-    // 2. Armamos el paquete
     t_paquete* paquete = crear_paquete(SYSCALL);
 
     t_syscalls codigo_syscall = INIT_PROC;
     agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls));
 
-    // =========================================================
-    // ¡EL PID VUELVE ACÁ!
-    // Porque handle_syscall lo extrae globalmente antes del switch
-    // =========================================================
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
 
-    // 3. Empaquetamos el string
     int longitud_nombre = strlen(archivo_instrucciones);
     agregar_a_paquete(paquete, &longitud_nombre, sizeof(int));
     agregar_a_paquete(paquete, archivo_instrucciones, longitud_nombre);
     
-    // 4. Empaquetamos la prioridad al final
     agregar_a_paquete(paquete, &prioridad, sizeof(int));
 
-    // 5. Enviamos
     enviar_paquete(paquete, fd_kernel_scheduler);
     eliminar_paquete(paquete);
     
@@ -6858,23 +6663,20 @@ void syscall_exit() {
 
     aumentar_pc();
 
-    // 2. Guardamos los registros actualizados en Memoria
     actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
 
-    // 3. Armamos el paquete con el formato pedido: [codOp][Syscall][Datos_necesarios]
+    //[codOp][Syscall][Datos_necesarios]
     t_paquete* paquete = crear_paquete(SYSCALL); // [codOp]
 
     t_syscalls codigo_syscall = EXIT;
     agregar_a_paquete(paquete, &codigo_syscall, sizeof(t_syscalls)); // [Syscall]
 
-    // [Datos_necesarios] -> Siempre conviene mandar el PID primero
+    // [Datos_necesarios]
     agregar_a_paquete(paquete, &(pcb_actual->pid), sizeof(uint32_t));
 
-    // 4. Enviamos al Kernel Scheduler y limpiamos
     enviar_paquete(paquete, fd_kernel_scheduler);
     eliminar_paquete(paquete);
 
-    // 5. Levantamos la bandera para romper el ciclo de instrucción
     desalojo_por_syscall = true;
 }
 ==> cpu/src/decode/decode.h <==
@@ -7023,7 +6825,6 @@ extern t_pcb* pcb_actual;
 extern bool desalojo_por_syscall;
 extern bool desalojo_por_error;
 
-// Tus nuevas variables globales reemplazan a TAM_STICK y fd_memory_stick
 extern t_list* lista_sticks;
 
 void actualizar_contexto_en_memoria(t_pcb* pcb, int socket_memoria);
@@ -7048,36 +6849,28 @@ void fetch(void);
 void fetch() {
     uint32_t pc_actual = pcb_actual->registros.pc;
     
-    // 1. Armamos el paquete de solicitud
+    // armamos paquete solicitud y enviamos a kernel memory para que nos devuelva la instrucción
     t_paquete* paquete_solicitud = crear_paquete(SOLICITUD_INSTRUCCION);
-    
-    // Serializamos enviando la dirección de memoria de cada campo numérico
     agregar_a_paquete(paquete_solicitud, &(pcb_actual->pid), sizeof(uint32_t));
     agregar_a_paquete(paquete_solicitud, &pc_actual, sizeof(uint32_t));
-    
-    // 2. Enviamos la petición de instrucción al módulo Kernel
     enviar_paquete(paquete_solicitud, fd_kernel_memory);
     log_info(logger, "enviado pedido instruccion a kernel memory FD: %d", fd_kernel_memory);
     eliminar_paquete(paquete_solicitud);
 
-    // 3. Recibimos el texto crudo
     op_code rta_memoria = recibir_operacion(fd_kernel_memory);
 
     if (rta_memoria == -1) {
         log_error(logger, "Error fatal de conexión con Kernel Memory. Abortando...");
-        desalojo_por_error = true; // Esto rompe el while en el main
+        desalojo_por_error = true;
         return;
     }
     
-    // Verificamos que sea la respuesta que esperamos
+    // verificamos que sea la respuesta que esperamos
     if (rta_memoria == SOLICITUD_INSTRUCCION) {
-        
-        // 4. Ahora sí, el socket está alineado para leer el string
         char* instruccion = recibir_string(fd_kernel_memory);
 
         if (instruccion != NULL) {
             log_info(logger, "##PID: %u - FETCH - Program Counter: %u", pcb_actual->pid, pcb_actual->registros.pc);
-            log_info(logger, "Texto crudo recibido: [%s]", instruccion);
             decode(instruccion);
             free(instruccion);
         }
@@ -7104,13 +6897,9 @@ t_list* lista_sticks = NULL;
 void actualizar_contexto_en_memoria(t_pcb* pcb, int socket_memoria) {
     log_info(logger, "Enviando contexto actualizado a Memoria para el PID: %d", pcb->pid);
 
-    // 1. Creamos el paquete (Asegurate de tener este op_code o similar en tu enum de utils.h)
     t_paquete* paquete = crear_paquete(ACTUALIZAR_CONTEXTO);
 
-    // 2. Empaquetamos el PID para que la memoria sepa a qué proceso pertenece
     agregar_a_paquete(paquete, &(pcb->pid), sizeof(uint32_t));
-
-    // 3. Empaquetamos TODOS los registros en orden estricto
     agregar_a_paquete(paquete, &(pcb->registros.pc), sizeof(uint32_t));
     agregar_a_paquete(paquete, &(pcb->registros.ax), sizeof(uint32_t));
     agregar_a_paquete(paquete, &(pcb->registros.bx), sizeof(uint32_t));
@@ -7122,17 +6911,12 @@ void actualizar_contexto_en_memoria(t_pcb* pcb, int socket_memoria) {
     agregar_a_paquete(paquete, &(pcb->registros.edx), sizeof(uint32_t));
     agregar_a_paquete(paquete, &(pcb->registros.si), sizeof(uint32_t));
     agregar_a_paquete(paquete, &(pcb->registros.di), sizeof(uint32_t));
-    // IMPORTANTE: Agregá acá SI y DI si los tenés en tu struct
-    
-    // 4. Enviamos y liberamos el paquete
+
     enviar_paquete(paquete, socket_memoria);
     eliminar_paquete(paquete);
 
-    // 5. Esperamos el ACK (Confirmación) de la Memoria
-    // Es buena práctica bloquearse esperando que Memoria confirme que guardó todo bien
-    // antes de avisarle al Kernel que retome la planificación.
     op_code rta = recibir_operacion(socket_memoria);
-    if (rta == CONTEXTO_ACTUALIZADO_OK) { // Agregá este op_code a tu enum
+    if (rta == CONTEXTO_ACTUALIZADO_OK) {
         log_info(logger, "Contexto guardado exitosamente en Memoria.");
     } else {
         log_error(logger, "Error: Memoria no pudo guardar el contexto del PID %d", pcb->pid);
@@ -7162,7 +6946,7 @@ uint32_t traducir_a_fisica(t_direccion_logica_separada dir_logica, t_list* tabla
 ==> cpu/src/mmu/mmu.c <==
 #include "mmu.h"
 #include <stdio.h>
-#include <commons/collections/list.h> // Vital para que C entienda qué es t_list
+#include <commons/collections/list.h>
 #include <commons/log.h>
 #include "cpu.h"
 
@@ -7178,26 +6962,21 @@ t_direccion_logica_separada separar_direccion(uint32_t dir, uint32_t tam) {
 t_segmento* buscar_segmento_por_id(t_list* tabla, uint32_t id_buscado) {
     for (int i = 0; i < list_size(tabla); i++) {
         t_segmento* seg = list_get(tabla, i);
-        if (seg->id == id_buscado) { // ¡Comparamos contra el ID real!
+        if (seg->id == id_buscado) {
             return seg;
         }
     }
     return NULL;
 }
 
-// NUEVA FUNCIÓN: Chequeo de seguridad antes de traducir
 bool verificar_segmentation_fault(t_direccion_logica_separada dir_logica, uint32_t bytes_a_leer, t_list* tabla_segmentos) {
-    
-    // 1. Buscamos por ID en lugar de por índice
     t_segmento* segmento = buscar_segmento_por_id(tabla_segmentos, dir_logica.numero_segmento);
 
-    // Si devuelve NULL, el segmento no existe para este proceso
     if (segmento == NULL) {
         log_error(logger, "Segmentation Fault: El segmento %d no existe", dir_logica.numero_segmento);
         return true; 
     }
 
-    // 2. Verificamos que no se pase del tamaño
     if (dir_logica.desplazamiento + bytes_a_leer > segmento->tamanio) {
         log_error(logger, "Segmentation Fault: Overflow en segmento %d", dir_logica.numero_segmento);
         return true;
@@ -7206,14 +6985,11 @@ bool verificar_segmentation_fault(t_direccion_logica_separada dir_logica, uint32
     return false;
 }
 
-// FUNCION ACTUALIZADA: Recibe t_list y usa list_get
 uint32_t traducir_a_fisica(t_direccion_logica_separada dir_logica, t_list* tabla_segmentos) {
     
-    // 1. Buscamos por ID (Ya sabemos que existe porque pasó el escudo)
     t_segmento* segmento = buscar_segmento_por_id(tabla_segmentos, dir_logica.numero_segmento);
     
-    // 2. Extraemos la base real y calculamos
-    uint32_t direccion_base = segmento->direccion_base; // o como se llame en tu struct
+    uint32_t direccion_base = segmento->direccion_base;
     uint32_t direccion_fisica_real = direccion_base + dir_logica.desplazamiento;
     
     return direccion_fisica_real;
@@ -7298,49 +7074,36 @@ void inicializar_archivo_swap(char* path, uint32_t size, uint32_t block_size, t_
     tamanio_swap = size;
     tamanio_bloque = block_size;
 
-    // Abrimos el archivo en modo escritura/lectura binaria ("w+b").
-    // Si no existe, lo crea. Si existe, lo pisa en blanco.
     archivo_swap = fopen(path, "w+b");
     if (archivo_swap == NULL) {
         log_error(logger, "Fallo al crear/abrir el archivo de SWAP en %s", path);
         exit(EXIT_FAILURE);
     }
 
-    // ftruncate expande (o corta) el archivo al tamaño exacto de SWAP_FILE_SIZE
     if (ftruncate(fileno(archivo_swap), tamanio_swap) == -1) {
         log_error(logger, "Fallo al asignar el tamaño al archivo SWAP");
         fclose(archivo_swap);
         exit(EXIT_FAILURE);
     }
 
-    // El enunciado dice: "se asume que inicia siempre libre, no siendo necesario 
-    // que su contenido se tenga que limpiar explícitamente."
     log_info(logger, "Archivo SWAP listo con %d bytes", tamanio_swap);
 }
 
 void escribir_bloque_swap(uint32_t numero_bloque, void* datos) {
     uint32_t offset_en_archivo = numero_bloque * tamanio_bloque;
 
-    // Nos movemos a la posición exacta del bloque
     fseek(archivo_swap, offset_en_archivo, SEEK_SET);
     
-    // Escribimos los datos (siempre del tamaño de 1 bloque)
     fwrite(datos, tamanio_bloque, 1, archivo_swap);
     
-    // Forzamos a que el sistema operativo baje los cambios al disco físico
     fflush(archivo_swap); 
 }
 
-// =======================================================
-// LECTURA DE BLOQUE
-// =======================================================
 void* leer_bloque_swap(uint32_t numero_bloque) {
     uint32_t offset_en_archivo = numero_bloque * tamanio_bloque;
     
-    // Reservamos la memoria temporal para guardar lo que leemos
     void* buffer = malloc(tamanio_bloque);
 
-    // Nos movemos y leemos
     fseek(archivo_swap, offset_en_archivo, SEEK_SET);
     fread(buffer, tamanio_bloque, 1, archivo_swap);
 
@@ -7402,34 +7165,25 @@ void atender_peticion_kernel_memory(int socket_kernel, t_log* logger) {
 int main(int argc, char* argv[]) {
     saludar("swap");
 
-    // 1. Inicializar config y logger
-    // (TIP: Poner argv[1] te permite pasarle el config por consola como pide el TP)
     t_config* config = iniciar_config(argc > 1 ? argv[1] : "../src/swap.config"); 
     t_log* logger = iniciar_logger();
 
-    // 2. Extraer datos del config para el archivo SWAP
     char* path_swap = config_get_string_value(config, "SWAP_FILE_PATH");
     uint32_t size_swap = config_get_int_value(config, "SWAP_FILE_SIZE");
     uint32_t block_size = config_get_int_value(config, "BLOCK_SIZE");
 
-    // 3. Inicializar el archivo en disco (le paso el logger por parámetro para que no tire error)
     inicializar_archivo_swap(path_swap, size_swap, block_size, logger);
 
-    // 4. Conectarse al Kernel Memory
     conectarse_a_KernelMemory(config, logger);
 
-    // 5. El enunciado dice: "Al iniciar, el módulo deberá informar al módulo Kernel Memory 
-    // el tamaño de bloque y el tamaño total del SWAP"
     t_paquete* paquete_info = crear_paquete(INFO_SWAP); // Creá este enum en tu utils.h
     agregar_a_paquete(paquete_info, &tamanio_swap, sizeof(uint32_t));
     agregar_a_paquete(paquete_info, &tamanio_bloque, sizeof(uint32_t));
     enviar_paquete(paquete_info, fd_cliente_KernelMemory);
     eliminar_paquete(paquete_info);
 
-    // 6. TRABAMOS LA EJECUCIÓN ACÁ: Escuchamos pedidos hasta que se corte la conexión
     atender_peticion_kernel_memory(fd_cliente_KernelMemory, logger);
 
-    // 7. Cerrar todo (Solo llega acá si Kernel Memory se desconecta)
     if (archivo_swap != NULL) {
         fclose(archivo_swap);
     }
@@ -7659,7 +7413,7 @@ int main(int argc, char* argv[]) {
                 break;
             }
             default:
-                log_error(logger, "Nose como llego el programa hasta aca, error en de argumento del programa");
+                log_error(logger, "Operacion desconocida de IO");
                 limpiar_recursos(config, logger);
                 exit(EXIT_FAILURE);
                 break;

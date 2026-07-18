@@ -36,7 +36,7 @@ char* obtener_instruccion(uint32_t pid, uint32_t pc) {
     }
 
     // 3. Devolvemos una copia de la instrucción
-    return instruccion_real;
+    return strdup(instruccion_real);
 }
 
 void manejar_pedido_instruccion(int socket_cpu) {
@@ -52,7 +52,7 @@ void manejar_pedido_instruccion(int socket_cpu) {
     char* instruccion = obtener_instruccion(pid, pc);
 
     enviar_instruccion(socket_cpu, instruccion);
-
+    free(instruccion);
     eliminar_buffer(buffer);
 }
 
@@ -179,14 +179,18 @@ void atender_cpu(int socket_cpu){
                 t_buffer* buffer = recibir_buffer(socket_cpu);
                 int pid;
                 extraer_de_buffer(buffer, &pid, sizeof(int));
+                pthread_mutex_lock(&mutex_procesos_memoria);
                 enviar_contexto(socket_cpu, pid);
+                pthread_mutex_unlock(&mutex_procesos_memoria);
                 eliminar_buffer(buffer);
                 break;
             }
 
             case ACTUALIZAR_CONTEXTO: {
                 t_buffer* buffer = recibir_buffer(socket_cpu);
+                pthread_mutex_lock(&mutex_procesos_memoria);
                 actualizar_contexto(socket_cpu, buffer);
+                pthread_mutex_unlock(&mutex_procesos_memoria);
                 eliminar_buffer(buffer);
                 break;
             }
@@ -202,7 +206,9 @@ void atender_cpu(int socket_cpu){
 
             case SOLICITUD_INSTRUCCION:{
                 // log_info(logger, "Solicitud de instruccion recibida de CPU (FD: %d)", socket_cpu);
+                pthread_mutex_lock(&mutex_procesos_memoria);
                 manejar_pedido_instruccion(socket_cpu);
+                pthread_mutex_unlock(&mutex_procesos_memoria);
                 break;
             }
             default: {

@@ -73,7 +73,9 @@ void atender_cliente_nuevo(void *arg)
 
     case HANDSHAKE_KERNEL_SCHEDULER:
         log_info(logger, "Handshake recibido: Scheduler.");
+        pthread_mutex_lock(&mutex_procesos_memoria);
         memoria->fd_scheduler = socket_cliente;
+        pthread_mutex_unlock(&mutex_procesos_memoria);
         devolver_handshake(socket_cliente);
         atender_scheduler(socket_cliente);
         break;

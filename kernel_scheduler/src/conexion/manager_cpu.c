@@ -115,8 +115,9 @@ bool todas_cpus_libres() {
 
 void frenar_y_desalojar_cpus() {
     log_info(logger, "Iniciando freno de CPUs para compactación...");
-
+    pthread_mutex_lock(&mutex_compactacion);
     compactacion_activada = true;
+    pthread_mutex_unlock(&mutex_compactacion);
 
     pthread_mutex_lock(&mutex_cpus);
     for(int i = 0; i < list_size(lista_cpus); i++) {
@@ -196,9 +197,12 @@ void reservar_cpu_para_syscall_larga(t_cpu* cpu, int pid){
     liberar_cpu(cpu->socket); // libre=true, pid_ejecutando=-1, sem_post(cpus_libres)
 
     // Por si esta era la última CPU que faltaba para confirmar
+    pthread_mutex_lock(&mutex_compactacion);
     if (compactacion_activada){
+        pthread_mutex_unlock(&mutex_compactacion);
         intentar_compactar();
     }
+    pthread_mutex_unlock(&mutex_compactacion);
 }
 
 // Se usa cuando la syscall larga finalmente se resuelve (CREACION_OK,

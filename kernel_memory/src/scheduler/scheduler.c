@@ -167,7 +167,9 @@ void atender_scheduler(int socket_scheduler) {
 
             log_info(logger, "Solicitud de creación de proceso recibida: PID=%d, Path=%s", pid, path);
 
+            pthread_mutex_lock(&mutex_procesos_memoria);
             crear_proceso(pid, length, path);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
 
             t_paquete* paquete = crear_paquete(PROCESO_CREADO_OK);
             agregar_a_paquete(paquete, &pid, sizeof(int));
@@ -182,7 +184,9 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, &pid, sizeof(int));
 
             eliminar_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             finalizar_proceso(pid);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             break;
         }
         case CREAR_SEGMENTO: {
@@ -198,7 +202,10 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, &tamanio, sizeof(int));
 
             eliminar_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             crear_segmento(pid, sid, tamanio);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
+            
             break;
         }
         case ELIMINAR_SEGMENTO: {
@@ -211,20 +218,26 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, &sid, sizeof(int));
 
             eliminar_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             eliminar_segmento(pid, sid);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             break;
         }
         case SUSPENDER_PROCESO: {
             t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             suspender_proceso(pid);
+            pthread_mutex_unlock(&mutex_procesos_memoria); 
             eliminar_buffer(buffer);
             break;
         }
         case DES_SUSPENDER_PROCESO: {
             t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
+            pthread_mutex_lock(&mutex_procesos_memoria);
             des_suspender_proceso(pid);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             eliminar_buffer(buffer);
             break;
         }
@@ -237,7 +250,9 @@ void atender_scheduler(int socket_scheduler) {
 
             eliminar_buffer(buffer);
 
+            pthread_mutex_lock(&mutex_procesos_memoria);
             pedido_lectura(pid, direccion_logica, cantidad_bytes);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             break;
         }
         case ESCRITURA_MEMORIA: {
@@ -251,7 +266,9 @@ void atender_scheduler(int socket_scheduler) {
             extraer_de_buffer(buffer, datos, cantidad_bytes);
             eliminar_buffer(buffer);
 
+            pthread_mutex_lock(&mutex_procesos_memoria);
             bool escritura_exitosa = pedido_escritura(pid, direccion_logica, cantidad_bytes, datos);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             free(datos);
 
             op_code codigo_rta = escritura_exitosa ? ESCRITURA_OK : ESCRITURA_NO;

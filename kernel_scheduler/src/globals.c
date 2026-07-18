@@ -12,6 +12,7 @@ pthread_mutex_t mutex_compactacion = PTHREAD_MUTEX_INITIALIZER;
 int syscalls_no_bloqueantes_en_curso = 0;
 int pid_esperando_compactacion = -1;
 bool desalojos_enviados = false;
+pthread_mutex_t mutex_bsod = PTHREAD_MUTEX_INITIALIZER;
 
 t_list* mem_allocs_holdeados = NULL;
 pthread_mutex_t mutex_mem_allocs_holdeados = PTHREAD_MUTEX_INITIALIZER;
@@ -66,9 +67,13 @@ void cargar_variables(t_config* config){
 }  
 
 void activar_compactacion(){
+    pthread_mutex_lock(&mutex_compactacion);
     compactacion_activada = true;
+    pthread_mutex_unlock(&mutex_compactacion);
 }
 
 void desactivar_compactacion(){
+    pthread_mutex_lock(&mutex_compactacion);
     compactacion_activada = false;
+    pthread_mutex_unlock(&mutex_compactacion);
 }

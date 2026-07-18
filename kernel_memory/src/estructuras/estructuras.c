@@ -8,8 +8,13 @@ t_kernel_memory* memoria;
 t_kernel_memory_config* memoria_config;
 t_swap* swap;
 sem_t sem_escritura_ms;
+pthread_mutex_t mutex_procesos_memoria;
 
 void inicializar_estructuras_memoria(t_config* archivo_config){
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&mutex_procesos_memoria, &attr);
     memoria = malloc(sizeof(t_kernel_memory));
     swap = malloc(sizeof(t_swap));
     sem_init(&sem_escritura_ms, 0, 0);

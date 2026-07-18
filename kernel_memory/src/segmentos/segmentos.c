@@ -65,7 +65,9 @@ t_bloque_memoria* buscar_hueco_worst_fit(uint32_t tamanio_necesario){
 void compactar_memoria() {
     op_code respuesta;
     // esperamos que scheduler nos confirme que ya desalojó todas las CPUs
+    pthread_mutex_unlock(&mutex_procesos_memoria);
     recv(memoria->fd_scheduler, &respuesta, sizeof(op_code), MSG_WAITALL);
+    pthread_mutex_lock(&mutex_procesos_memoria);
 
     uint32_t proxima_base = 0;
     t_list* nueva_lista = list_create();

@@ -13,6 +13,8 @@ void recibir_tamanio(int socket_memory_stick){
     char* puerto_ms = extraer_string_de_buffer(buffer);
     eliminar_buffer(buffer);
 
+    pthread_mutex_lock(&mutex_procesos_memoria);
+
     t_info_stick* memory_stick = malloc(sizeof(t_info_stick));
     memory_stick->socket_fd = socket_memory_stick;
     memory_stick->base = memoria->tamanio_total;
@@ -41,6 +43,7 @@ void recibir_tamanio(int socket_memory_stick){
     list_add(memoria->memory_sticks, memory_stick);
     memoria->tamanio_total = memoria->tamanio_total + tamanio;
 
+    pthread_mutex_unlock(&mutex_procesos_memoria);
 }
 
 void recibir_bytes_lectura(int socket_ms) {
@@ -197,7 +200,9 @@ void atender_memory_stick(int socket_memory_stick){
             log_warning(logger, "Memory Stick desconectado.");
             close(socket_memory_stick);
             int respuesta = MEMORIA_CORRUPTA;
+            pthread_mutex_lock(&mutex_procesos_memoria);
             send(memoria->fd_scheduler, &respuesta, sizeof(op_code), 0);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             return;
         }
 
