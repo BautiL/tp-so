@@ -33,7 +33,9 @@ void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
     enviar_paquete(paquete, cpu_socket);
     eliminar_paquete(paquete);
 
-    log_info(logger, "## (%d) Enviado a CPU %d", pcb->pid, cpu_socket);
+    t_cpu* cpu = buscar_cpu_por_socket(cpu_socket);
+
+    log_info(logger, "## (%d) Enviado a CPU %d", pcb->pid, cpu->id_cpu);
 }
 
 void enviar_inicio_de_proceso_a_memoria(char* path, int pid){

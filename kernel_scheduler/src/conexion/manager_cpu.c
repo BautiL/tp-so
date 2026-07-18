@@ -125,7 +125,7 @@ void frenar_y_desalojar_cpus() {
         
         if(cpu != NULL && !cpu->libre) {
             enviar_interrupcion(cpu, cpu->pid_ejecutando, DESALOJO_POR_COMPACTACION); 
-            log_info(logger, "Interrupción enviada a CPU %d (PID %d)", cpu->socket, cpu->pid_ejecutando);
+            log_info(logger, "Interrupción enviada a CPU %d (PID %d)", cpu->id_cpu, cpu->pid_ejecutando);
         }
     }
     pthread_mutex_unlock(&mutex_cpus);
