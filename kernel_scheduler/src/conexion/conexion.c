@@ -157,9 +157,8 @@ static void finalizar_syscall_no_bloqueante()
     {
         syscalls_no_bloqueantes_en_curso--;
     }
-    pthread_mutex_lock(&mutex_compactacion);
     bool hay_compactacion =compactacion_activada && syscalls_no_bloqueantes_en_curso == 0 && !desalojos_enviados;
-    pthread_mutex_unlock(&mutex_compactacion);
+    
 
     if(hay_compactacion)
     {
@@ -840,7 +839,6 @@ static void handle_syscall(int socket_cliente){
         iniciar_syscall_no_bloqueante();
         int id_segmento;
         extraer_de_buffer(buffer, &id_segmento, sizeof(int));
-
         t_paquete* a_enviar = crear_paquete(ELIMINAR_SEGMENTO);
         agregar_a_paquete(a_enviar, &pid, sizeof(int));
         agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
@@ -850,14 +848,10 @@ static void handle_syscall(int socket_cliente){
         sem_post(&sem_memoria_disponible);
         
         if(buscar_cpu_por_socket(socket_cliente) == NULL){
-            pthread_mutex_lock(&(pcb->mutex_pcb));
             mover_exec_a_ready(pcb);
-            pthread_mutex_unlock(&(pcb->mutex_pcb));
         }
         else {
-            pthread_mutex_lock(&(pcb->mutex_pcb));
             enviar_proceso_a_cpu(socket_cliente, pcb);
-            pthread_mutex_unlock(&(pcb->mutex_pcb));
         }
 
         eliminar_paquete(a_enviar);
@@ -1018,7 +1012,9 @@ void *atender_cliente(void* args){
                 t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
                 mover_exec_a_exit(pcb);
                 t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
+                pthread_mutex_lock(&pcb->mutex_pcb);
                 agregar_a_paquete(paquete, &pid, sizeof(int));
+                pthread_mutex_unlock(&pcb->mutex_pcb);
                 enviar_paquete(paquete, fd_cliente_kernel_Memory);
                 eliminar_paquete(paquete);
                 liberar_cpu(socket_cliente);

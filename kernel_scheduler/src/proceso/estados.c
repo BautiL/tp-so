@@ -142,6 +142,7 @@ static void mover_proceso(t_pcb* proceso,t_estado* cola_origen,t_estado* cola_de
     
     //Actualizamos el estado del PCB
     proceso->estado = cola_destino->estado;
+    
 
     //Agregamos el proceso a la cola destino
     pthread_mutex_lock(mutex_destino);
