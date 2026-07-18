@@ -246,6 +246,7 @@ void* gestionar_io(void* arg){
             enviar_paquete(memoria, fd_cliente_kernel_Memory);
             
             eliminar_paquete(memoria);
+            eliminar_paquete(a_enviar);
             break;
         default:
             break;
