@@ -108,7 +108,7 @@ int main(int argc, char* argv[]) {
                 break;
             }
             default:
-                log_error(logger, "Nose como llego el programa hasta aca, error en de argumento del programa");
+                log_error(logger, "Operacion desconocida de IO");
                 limpiar_recursos(config, logger);
                 exit(EXIT_FAILURE);
                 break;

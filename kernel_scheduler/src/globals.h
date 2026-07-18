@@ -32,7 +32,7 @@ extern int syscalls_no_bloqueantes_en_curso;
 extern int pid_esperando_compactacion;
 extern bool desalojos_enviados;
 
-// nuevos: cola de mem_alloc holdeados mientras hay compactación
+//cola de mem_alloc holdeados mientras hay compactación
 typedef struct {
     int pid;
     int id_segmento;

@@ -15,7 +15,7 @@ pthread_mutex_t mutex_procesos_creandose = PTHREAD_MUTEX_INITIALIZER;
 sem_t sem_memoria_disponible;
 
 
-// ===================== INICIALIZACION =====================
+//inicializacion
 
 void inicializar_listas_y_semaforos_auxiliares_de_conexion(){
     procesos_creandose = list_create();
@@ -24,7 +24,7 @@ void inicializar_listas_y_semaforos_auxiliares_de_conexion(){
     sem_init(&sem_fin_compactacion, 0, 0);
 }
 
-//===========================ENVIO==================================
+//envio
 void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
     t_paquete* paquete = crear_paquete(EJECUTAR_PROCESO);
     agregar_a_paquete(paquete, &pcb->pid, sizeof(int));
@@ -38,10 +38,8 @@ void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
     log_info(logger, "Enviando solicitud de creación de proceso a Kernel Memory: PID=%d, Path=%s", pid, path);
     t_paquete* rutaInicial = crear_paquete(CREAR_PROCESO);
     
-    // Primero el PID, tal como lo extrae la Memoria
     agregar_a_paquete(rutaInicial, &pid, sizeof(int));
     
-    // Solo la longitud real de los caracteres
     int len = strlen(path) + 1; 
     agregar_a_paquete(rutaInicial, &len, sizeof(int));
     agregar_a_paquete(rutaInicial, path, len);
@@ -57,7 +55,7 @@ void enviar_suspension_a_memoria(int pid){
     eliminar_paquete(paquete);
 }
 
-//============================Helper=====================================
+//helpers
 
 char* syscall_a_string(t_syscalls syscall){
     switch (syscall)
@@ -104,28 +102,28 @@ void intentar_compactar()
 
     if(!compactacion_activada)
     {
-        log_info(logger,"SALE 1");
+        //log_info(logger,"SALE 1");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
 
     if(syscalls_no_bloqueantes_en_curso > 0)
     {
-        log_info(logger,"SALE 2");
+        //log_info(logger,"SALE 2");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
 
     if(!todas_cpus_libres())
     {
-        log_info(logger,"SALE 3");
+        //log_info(logger,"SALE 3");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
 
     if(confirmacion_compactacion_enviada)
     {
-        log_info(logger,"SALE 4");
+        //log_info(logger,"SALE 4");
         pthread_mutex_unlock(&mutex_compactacion);
         return;
     }
@@ -207,7 +205,7 @@ static void abortar_proceso_por_fallo_memoria(uint32_t pid, char* motivo) {
     enviar_paquete(paquete, fd_cliente_kernel_Memory);
     eliminar_paquete(paquete);
 }
-// ===================== Conexion con Kernel Memory =====================
+//conexion con memory
 t_pcb* remover_pcb_por_pid(t_list* lista, int pid)
 {
     for(int i = 0; i < list_size(lista); i++)
@@ -247,12 +245,11 @@ void* escuchar_kernel_memory(void* arg){
                 extraer_de_buffer(buffer, texto, cantidad_bytes);
                 eliminar_buffer(buffer);
 
-                // 1. Buscamos en la cola de bloqueados normal
+                //busca en cola de block
                 t_pcb* pcb = buscar_pcb_block_por_pid(pid);
                 
-                // 2. Si no está, lo buscamos en suspendidos-bloqueados
+                // 2. Si no está busca en susp block
                 if (pcb == NULL) {
-                    // Asegurate de usar el nombre real de tu función/estado
                     pcb = buscar_pcb_por_pid(pid, estado_suspend_block); 
                 }
 
@@ -296,12 +293,10 @@ void* escuchar_kernel_memory(void* arg){
                 break;
             }
             case DESUSPENSION_OK:{
-            // 1. VITAL: Consumimos el paquete para que el socket no quede con basura
-            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory); // Ajustá a tu variable de socket
+            t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
             uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
             eliminar_buffer(buffer);
 
-            // 2. Tu lógica original intacta
             t_pcb* pcb = buscar_pcb_por_pid(pid_en_desuspension, estado_suspend_ready);
 
             if(pcb != NULL){
@@ -314,15 +309,11 @@ void* escuchar_kernel_memory(void* arg){
             pid_en_desuspension = -1;
             pthread_mutex_unlock(&mutex_desuspension);
 
-            // 3. Tu semáforo indispensable
             sem_post(&sem_memoria_disponible);
             
             break;
         }
             case DESUSPENSION_NO:{
-                //No desuspende el proceso actual ni tampoco 
-                //activa el mediano plazo, hasta que no vuelva 
-                //a haber un evento de memoria disponible
                 pthread_mutex_lock(&mutex_desuspension);
                 desuspension_en_curso = false;
                 pid_en_desuspension = -1;
@@ -397,15 +388,11 @@ void* escuchar_kernel_memory(void* arg){
                 t_pcb* pcb = buscar_pcb_block_por_pid(pid);
                 
                 if (pcb != NULL) {
-                    // Opción clásica: Estaba en RAM, pasa a READY
                     mover_block_a_ready(pcb);
                     log_info(logger, "Escritura IO finalizada -> PID %d a READY", pid);
                 } else {
                     pcb = buscar_pcb_por_pid(pid, estado_suspend_block);
                     if (pcb != NULL) {
-                        // ==========================================
-                        // OPCIÓN B: Pasa a SUSPEND_READY
-                        // ==========================================
                         mover_suspend_block_a_suspend_ready(pcb);
                         log_info(logger, "Escritura IO finalizada -> PID %d a SUSPEND_READY (Opción B)", pid);
                     }
@@ -525,7 +512,7 @@ void conectarse_a_KernelMemory(t_config* config){
     pthread_detach(hilo_memory);    
 }
 
-// ===================== Servidor del Kernel =====================
+//servidor kernel
 void iniciar_servidor_Kernel(t_config* config){
     //Busco ip y puerto de escucha
     char *ip = config_get_string_value(config, "IP_ESCUCHA_KERNEL_SCHEDULER");
@@ -861,12 +848,11 @@ static void handle_syscall(int socket_cliente){
         int cantidadBytes;
         uint32_t direccion;
 
-        // INVERTIMOS LA EXTRACCIÓN (Ahora coinciden CPU y Scheduler)
         extraer_de_buffer(buffer, &direccion, sizeof(uint32_t));
         extraer_de_buffer(buffer, &cantidadBytes, sizeof(int));
 
         pcb->cantidad_de_Bytes = cantidadBytes;
-        pcb->registro_direccion_logica = direccion; // Ya contiene la lógica real
+        pcb->registro_direccion_logica = direccion;
         pcb->tipo_de_io = IO_STDOUT;
         pcb->estado_de_bloqueo = BLOCK_ESPERANDO_IO;
 

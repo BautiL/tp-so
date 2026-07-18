@@ -23,7 +23,6 @@ extern t_pcb* pcb_actual;
 extern bool desalojo_por_syscall;
 extern bool desalojo_por_error;
 
-// Tus nuevas variables globales reemplazan a TAM_STICK y fd_memory_stick
 extern t_list* lista_sticks;
 
 void actualizar_contexto_en_memoria(t_pcb* pcb, int socket_memoria);

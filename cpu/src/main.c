@@ -47,7 +47,6 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
         
         send(fd_kernel_scheduler, &identificador_real, sizeof(int), 0);
         
-        // 3. Esperamos el OK del Scheduler para no desalinear los sockets
         int respuesta_scheduler;
         recv(fd_kernel_scheduler, &respuesta_scheduler, sizeof(int), MSG_WAITALL);
         
@@ -78,7 +77,6 @@ void limpiar_recursos(t_log* logger, t_config* config) {
     if (config != NULL) {
         config_destroy(config);
     }
-    // Cerrar conexiones si están abiertas
     if (fd_kernel_memory != -1) {
         close(fd_kernel_memory);
     }
@@ -93,7 +91,6 @@ void limpiar_recursos(t_log* logger, t_config* config) {
 t_pcb* deserializar_pcb(t_buffer* buffer) {
     t_pcb* pcb = malloc(sizeof(t_pcb));
 
-    // 1. Extraemos lo estático (PID y Registros)
     pcb->pid = extraer_uint32_del_buffer(buffer);
     pcb->registros.pc = extraer_uint32_del_buffer(buffer);
     pcb->registros.ax = extraer_uint32_del_buffer(buffer);
@@ -106,25 +103,17 @@ t_pcb* deserializar_pcb(t_buffer* buffer) {
     pcb->registros.edx = extraer_uint32_del_buffer(buffer);
     pcb->registros.si = extraer_uint32_del_buffer(buffer);
     pcb->registros.di = extraer_uint32_del_buffer(buffer);
-
-    // 2. Extraemos el tamaño de la lista
     uint32_t cantidad_segmentos = extraer_uint32_del_buffer(buffer);
     
-    // 3. Inicializamos la lista vacía usando la función de las commons
     pcb->tabla_segmentos = list_create();
 
-    // 4. Bucle dinámico: Damos tantas vueltas como segmentos haya
     for (int i = 0; i < cantidad_segmentos; i++) {
-        
-        // Reservamos memoria para un segmento nuevo
         t_segmento* nuevo_segmento = malloc(sizeof(t_segmento));
         
-        // Extraemos sus 3 datos (OJO: tiene que ser en el mismo orden que los mandó Memoria)
         nuevo_segmento->id = extraer_uint32_del_buffer(buffer);
         nuevo_segmento->direccion_base = extraer_uint32_del_buffer(buffer);
         nuevo_segmento->tamanio = extraer_uint32_del_buffer(buffer);
         
-        // Lo agregamos a la lista del pcb
         list_add(pcb->tabla_segmentos, nuevo_segmento);
     }
 
@@ -136,7 +125,6 @@ int main(int argc, char* argv[]) {
     lista_sticks = list_create();
     config_name = argv[1];
     int id = atoi(argv[2]);
-    // Asegurate de que logger sea global si lo usás en fetch.c
     logger = log_create("cpu.log", "CPU", 1, LOG_LEVEL_INFO);
     t_config* config = config_create(config_name);
 
@@ -148,9 +136,7 @@ int main(int argc, char* argv[]) {
 
     conectarse_a_servidores(config, logger, id);
 
-    // ==============================================================
-    // EL CICLO PRINCIPAL DE LA CPU
-    // ==============================================================
+    // ciclo principal de cpu
 while (1) {
     log_info(logger, "CPU ociosa. Esperando PID del Kernel Scheduler...");
 
@@ -164,13 +150,13 @@ while (1) {
 
         t_paquete* peticion_contexto = crear_paquete(SOLICITUD_CONTEXTO);
         agregar_a_paquete(peticion_contexto, &pid_recibido, sizeof(uint32_t));
-        log_info(logger, "DEBUG RED: fd_kernel_scheduler vale %d y fd_kernel_memory vale %d", fd_kernel_scheduler, fd_kernel_memory);
+        //log_info(logger, "DEBUG RED: fd_kernel_scheduler vale %d y fd_kernel_memory vale %d", fd_kernel_scheduler, fd_kernel_memory);
         enviar_paquete(peticion_contexto, fd_kernel_memory);
         log_info(logger, "Enviada solicitud de contexto para PID: %d a Kernel Memory", pid_recibido);
         eliminar_paquete(peticion_contexto);
 
         op_code rta_memoria = recibir_operacion(fd_kernel_memory);
-        log_info(logger, "DEBUG RED: Operación recibida de Kernel Memory: %d", rta_memoria);
+        //log_info(logger, "DEBUG RED: Operación recibida de Kernel Memory: %d", rta_memoria);
         if (rta_memoria == CONTEXTO_EJECUCION) {
             t_buffer* buffer_memoria = recibir_buffer(fd_kernel_memory);
             pcb_actual = deserializar_pcb(buffer_memoria);
@@ -199,8 +185,6 @@ while (1) {
     } else if (operacion_kernel == INTERRUPCION_FIN_DE_QUANTUM ||
                operacion_kernel == INTERRUPCION_DESALOJO_POR_PRIORIDAD ||
                operacion_kernel == INTERRUPCION_DESALOJO_POR_COMPACTACION) {
-        // CPU ya estaba ociosa, la interrupción llegó tarde (race condition normal)
-        // HAY QUE leer el buffer igual para no corromper el socket
         t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
         uint32_t pid_interrumpido = extraer_uint32_del_buffer(buffer);
         eliminar_buffer(buffer);

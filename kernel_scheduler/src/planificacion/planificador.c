@@ -52,7 +52,6 @@ void crear_proceso_inicial(char* path) {
     int pid_inicial = pid_counter;
     pid_counter++; 
     
-    // Le pasamos el PID dinámico (que la primera vez valdrá 0)
     inicializar_creacion_de_proceso(pid_inicial, 0, path);
 }
 

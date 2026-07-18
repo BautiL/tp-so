@@ -37,8 +37,8 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
             extraer_de_buffer(buffer, bytes, cantidadDeBytes);
 
             t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
-            agregar_a_paquete(paquete, &(pcb->pid), sizeof(int)); // ¡FALTABA EL PID!
-            agregar_a_paquete(paquete, &(pcb->registro_direccion_logica), sizeof(uint32_t)); // (Que ahora guarda la Lógica gracias al Paso 2)
+            agregar_a_paquete(paquete, &(pcb->pid), sizeof(int));
+            agregar_a_paquete(paquete, &(pcb->registro_direccion_logica), sizeof(uint32_t));
             agregar_a_paquete(paquete, &cantidadDeBytes, sizeof(int));
             agregar_a_paquete(paquete, bytes, cantidadDeBytes);
             

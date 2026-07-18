@@ -19,49 +19,36 @@ void inicializar_archivo_swap(char* path, uint32_t size, uint32_t block_size, t_
     tamanio_swap = size;
     tamanio_bloque = block_size;
 
-    // Abrimos el archivo en modo escritura/lectura binaria ("w+b").
-    // Si no existe, lo crea. Si existe, lo pisa en blanco.
     archivo_swap = fopen(path, "w+b");
     if (archivo_swap == NULL) {
         log_error(logger, "Fallo al crear/abrir el archivo de SWAP en %s", path);
         exit(EXIT_FAILURE);
     }
 
-    // ftruncate expande (o corta) el archivo al tamaño exacto de SWAP_FILE_SIZE
     if (ftruncate(fileno(archivo_swap), tamanio_swap) == -1) {
         log_error(logger, "Fallo al asignar el tamaño al archivo SWAP");
         fclose(archivo_swap);
         exit(EXIT_FAILURE);
     }
 
-    // El enunciado dice: "se asume que inicia siempre libre, no siendo necesario 
-    // que su contenido se tenga que limpiar explícitamente."
     log_info(logger, "Archivo SWAP listo con %d bytes", tamanio_swap);
 }
 
 void escribir_bloque_swap(uint32_t numero_bloque, void* datos) {
     uint32_t offset_en_archivo = numero_bloque * tamanio_bloque;
 
-    // Nos movemos a la posición exacta del bloque
     fseek(archivo_swap, offset_en_archivo, SEEK_SET);
     
-    // Escribimos los datos (siempre del tamaño de 1 bloque)
     fwrite(datos, tamanio_bloque, 1, archivo_swap);
     
-    // Forzamos a que el sistema operativo baje los cambios al disco físico
     fflush(archivo_swap); 
 }
 
-// =======================================================
-// LECTURA DE BLOQUE
-// =======================================================
 void* leer_bloque_swap(uint32_t numero_bloque) {
     uint32_t offset_en_archivo = numero_bloque * tamanio_bloque;
     
-    // Reservamos la memoria temporal para guardar lo que leemos
     void* buffer = malloc(tamanio_bloque);
 
-    // Nos movemos y leemos
     fseek(archivo_swap, offset_en_archivo, SEEK_SET);
     fread(buffer, tamanio_bloque, 1, archivo_swap);
 
@@ -123,34 +110,25 @@ void atender_peticion_kernel_memory(int socket_kernel, t_log* logger) {
 int main(int argc, char* argv[]) {
     saludar("swap");
 
-    // 1. Inicializar config y logger
-    // (TIP: Poner argv[1] te permite pasarle el config por consola como pide el TP)
     t_config* config = iniciar_config(argc > 1 ? argv[1] : "../src/swap.config"); 
     t_log* logger = iniciar_logger();
 
-    // 2. Extraer datos del config para el archivo SWAP
     char* path_swap = config_get_string_value(config, "SWAP_FILE_PATH");
     uint32_t size_swap = config_get_int_value(config, "SWAP_FILE_SIZE");
     uint32_t block_size = config_get_int_value(config, "BLOCK_SIZE");
 
-    // 3. Inicializar el archivo en disco (le paso el logger por parámetro para que no tire error)
     inicializar_archivo_swap(path_swap, size_swap, block_size, logger);
 
-    // 4. Conectarse al Kernel Memory
     conectarse_a_KernelMemory(config, logger);
 
-    // 5. El enunciado dice: "Al iniciar, el módulo deberá informar al módulo Kernel Memory 
-    // el tamaño de bloque y el tamaño total del SWAP"
     t_paquete* paquete_info = crear_paquete(INFO_SWAP); // Creá este enum en tu utils.h
     agregar_a_paquete(paquete_info, &tamanio_swap, sizeof(uint32_t));
     agregar_a_paquete(paquete_info, &tamanio_bloque, sizeof(uint32_t));
     enviar_paquete(paquete_info, fd_cliente_KernelMemory);
     eliminar_paquete(paquete_info);
 
-    // 6. TRABAMOS LA EJECUCIÓN ACÁ: Escuchamos pedidos hasta que se corte la conexión
     atender_peticion_kernel_memory(fd_cliente_KernelMemory, logger);
 
-    // 7. Cerrar todo (Solo llega acá si Kernel Memory se desconecta)
     if (archivo_swap != NULL) {
         fclose(archivo_swap);
     }

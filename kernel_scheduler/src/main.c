@@ -14,27 +14,25 @@ int quantum = 0;
 
 int main(int argc, char* argv[]) {
     saludar("kernel_scheduler");    
-//=============PARTE DE INICIALIZACION ===============   
-    //Inicializar config
+//inicializacion  
+
     t_config* config = iniciar_config(argv[1]);
     
-    //Inicializar logger
     logger = iniciar_logger();
 
     cargar_variables(config);
 
-    //Establecer conexion con kernel memory
     conectarse_a_KernelMemory(config);
 
-    //inicializo los estados y semaforos  
+    //estados y semaforos  
     inicializar_Estados_y_Semaforos();
     inicializar_mutex_kernel();
-    //Inicializa la lista de io , para guardar todas las instancias
+    //lista de io
     inicializar_io();
     inicializar_cpu();
     inicializar_listas_y_semaforos_auxiliares_de_conexion();
 
-//=============PARTE PLANIFICACION=====================
+//PLANIFICACION
 
     //inicializar planificador
     inicializarPlanificadorLargoPlazo();
@@ -47,8 +45,7 @@ int main(int argc, char* argv[]) {
     char* path_inicial = argv[2];
     crear_proceso_inicial(path_inicial);
 
-//============PARTE SERVIDOR Y SERVICIOS===========
-    //Inicia el servidor y se queda esperando y recibiendo clientes en multihilo
+//SERVIDOR Y SERVICIOS
     iniciar_servidor_Kernel(config);
     
     limpiar_recursos(config);

@@ -68,21 +68,16 @@ void destruir_proceso_remanente(void* elemento) {
 }
 
 void destruir_estructuras_memoria() {
-    // 1. Destruir el semáforo
     sem_destroy(&sem_escritura_ms);
 
-    // 2. Liberar las colecciones internas de 'memoria'
-    // (Usamos la función auxiliar destruir_proceso_remanente para limpiar a fondo los PCBs)
     if (memoria->procesos != NULL) {
         dictionary_destroy_and_destroy_elements(memoria->procesos, destruir_proceso_remanente);
     }
 
-    // Esto destruye la lista y le hace free() al 'bloque_inicial' y cualquier otro hueco
     if (memoria->bloques_memoria != NULL) {
         list_destroy_and_destroy_elements(memoria->bloques_memoria, free);
     }
 
-    // Asumiendo que adentro guardas punteros (mallocs) a memory sticks y lecturas
     if (memoria->memory_sticks != NULL) {
         list_destroy_and_destroy_elements(memoria->memory_sticks, free);
     }
@@ -91,7 +86,6 @@ void destruir_estructuras_memoria() {
         dictionary_destroy_and_destroy_elements(memoria->lecturas_pendientes, free);
     }
 
-    // 3. Liberar las estructuras principales instanciadas con malloc
     if (memoria != NULL) {
         free(memoria);
     }
@@ -104,12 +98,6 @@ void destruir_estructuras_memoria() {
         free(memoria_config);
     }
 }
-
-/*
-t_bloque_memoria* actualizar_bloque_memoria(t_bloque_memoria* actualizar_bloque){
-
-}
-*/
 
 t_bloque_memoria* crear_bloque_memoria(uint32_t base, uint32_t tamanio){
     t_bloque_memoria* nuevo_bloque = malloc(sizeof(t_bloque_memoria));
@@ -165,7 +153,6 @@ void marcar_bloque_libre(uint32_t pid, uint32_t sid) {
     for (int i = 0; i < list_size(memoria->bloques_memoria); i++) {
         t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
         
-        // Buscamos el bloque exacto de ese proceso
         if (bloque->pid == pid && bloque->sid == sid && !bloque->libre) {
             bloque->libre = true;
             bloque->pid = -1;

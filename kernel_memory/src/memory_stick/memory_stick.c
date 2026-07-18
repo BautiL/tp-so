@@ -18,7 +18,7 @@ void recibir_tamanio(int socket_memory_stick){
     memory_stick->base = memoria->tamanio_total;
     memory_stick->limite = memoria->tamanio_total + tamanio;
     memory_stick->tamanio = tamanio;
-    memory_stick->ip = ip_ms;         // Guardamos la IP
+    memory_stick->ip = ip_ms;
     memory_stick->puerto = puerto_ms;
 
     //fusiono con el ultimo bloque si hay
@@ -56,7 +56,7 @@ void recibir_bytes_lectura(int socket_ms) {
     if (lectura != NULL) {
         pthread_mutex_lock(&lectura->mutex);
         
-        // Escribimos los bytes exactamente a continuación del último bloque recibido
+        // Escribimos los bytes despues del último bloque recibido
         extraer_de_buffer(buffer, (char*)lectura->buffer + lectura->bytes_recibidos, cantidad);
         lectura->bytes_recibidos += cantidad;
         
@@ -70,20 +70,6 @@ void recibir_bytes_lectura(int socket_ms) {
 
     eliminar_buffer(buffer);
 }
-
-/*
-int recibir_bytes_lectura(int socket_memory_stick){
-    t_buffer* buffer = recibir_buffer(socket_memory_stick);
-
-    uint32_t pid = extraer_uint32_del_buffer(buffer);
-    uint32_t cantidad_bytes = extraer_uint32_del_buffer(buffer);
-    uint32_t bytes_lectura = extraer_uint32_del_buffer(buffer);
-
-    eliminar_buffer(buffer);
-
-    return bytes_lectura;
-};
-*/
 
 t_info_stick* obtener_ms_por_direccion(int direccion_actual){
     for(int i = 0; i < list_size(memoria->memory_sticks); i++){
@@ -103,7 +89,7 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
     uint32_t bytes_ya_leidos = 0;
 
     while(bytes_restantes > 0) {
-        // 1. Buscamos qué stick tiene esta porción
+        // buscamos stick
         t_info_stick* ms = obtener_ms_por_direccion(dir_actual);
         if(ms == NULL) {
             log_error(logger, "Falla física al leer: La dirección %d no existe.", dir_actual);
@@ -111,14 +97,13 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
             return NULL;
         }
 
-        // 2. Calculamos cuánto podemos leer de ESTE stick en particular
-        // VITAL: Calculamos el offset local para que el Stick lea desde su posición 0, no la global
+        // calculamos cuánto podemos leer
         uint32_t offset_local = dir_actual - ms->base; 
         uint32_t espacio_libre_en_stick = ms->limite - dir_actual;
         
         uint32_t bytes_a_leer_ahora = (bytes_restantes < espacio_libre_en_stick) ? bytes_restantes : espacio_libre_en_stick;
 
-        // 3. Preparamos el semáforo y la estructura asíncrona
+        // preparamos el semáforo y la estructura
         t_lectura_pendiente* lectura = malloc(sizeof(t_lectura_pendiente));
         lectura->buffer = malloc(bytes_a_leer_ahora);
         lectura->pid = pid;
@@ -130,7 +115,7 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         char* pid_str = string_itoa(pid);
         dictionary_put(memoria->lecturas_pendientes, pid_str, lectura);
 
-        // 4. Armamos el paquete y se lo mandamos (¡Usando offset_local!)
+        // armamos el paquete y lo mandamos
         t_paquete* paquete = crear_paquete(LECTURA_MEMORIA);
         agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t)); // <-- Esto evita el SegFault en MS
@@ -138,13 +123,12 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         enviar_paquete(paquete, ms->socket_fd);
         eliminar_paquete(paquete);
 
-        // 5. Esperamos que ESTE stick conteste
+        // esperamos que conteste
         sem_wait(&lectura->sem_fin);
 
-        // 6. Pegamos este pedacito en el buffer gigante final
+        // pegamos este pedacito en el buffer gigante final
         memcpy((char*)datos_finales + bytes_ya_leidos, lectura->buffer, bytes_a_leer_ahora);
 
-        // 7. Limpiamos la lectura pendiente
         dictionary_remove(memoria->lecturas_pendientes, pid_str);
         free(pid_str);
         free(lectura->buffer);
@@ -152,7 +136,7 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         sem_destroy(&lectura->sem_fin);
         free(lectura);
 
-        // 8. Avanzamos los punteros para la próxima vuelta del while
+        // avanzamos los punteros para la próxima vuelta del while
         bytes_restantes -= bytes_a_leer_ahora;
         dir_actual += bytes_a_leer_ahora;
         bytes_ya_leidos += bytes_a_leer_ahora;
@@ -167,24 +151,23 @@ void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escrib
     uint32_t bytes_ya_enviados = 0;
 
     while (bytes_restantes > 0) {
-        // 1. Buscamos qué stick tiene esta dirección
+        // buscamos stick
         t_info_stick* stick_actual = obtener_ms_por_direccion(dir_actual);
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no existe para escribir.", dir_actual);
             return;
         }
 
-        // 2. Calculamos el offset local (VITAL para no escribir fuera de la RAM de este stick en particular)
+        // calculamos el offset
         uint32_t offset_local = dir_actual - stick_actual->base;
         uint32_t espacio_libre_en_stick = stick_actual->tamanio - offset_local;
         
         uint32_t bytes_a_enviar_ahora = (bytes_restantes < espacio_libre_en_stick) ? bytes_restantes : espacio_libre_en_stick;
 
-        // 3. Rebanamos los datos
+        // fragmentamos
         void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
         memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
 
-        // 4. Armamos el paquete usando el OFFSET LOCAL, no la dirección global
         t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
@@ -194,10 +177,8 @@ void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escrib
         eliminar_paquete(paquete);
         free(fragmento_a_enviar);
 
-        // 5. ¡Aprovechamos tu semáforo global para asegurar el envío!
         sem_wait(&sem_escritura_ms);
 
-        // 6. Avanzamos a la siguiente rebanada
         bytes_restantes -= bytes_a_enviar_ahora;
         dir_actual += bytes_a_enviar_ahora;
         bytes_ya_enviados += bytes_a_enviar_ahora;

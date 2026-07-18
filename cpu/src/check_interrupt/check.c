@@ -36,25 +36,20 @@ bool check_interrupt() {
     bool desalojar = false;
     op_code operacion;
 
-    // 1. Miramos el socket de reojo. 
     // DONTWAIT: Si no hay nada, devuelve -1 al instante y el ciclo sigue.
     // PEEK: Copia los datos pero los deja en el socket por si no nos sirven.
     int bytes = recv(fd_kernel_scheduler, &operacion, sizeof(op_code), MSG_PEEK | MSG_DONTWAIT);
 
-    // 2. Si detectamos una interrupción en el "buzón"...
     if (bytes > 0 && (operacion == INTERRUPCION_FIN_DE_QUANTUM || 
                       operacion == INTERRUPCION_DESALOJO_POR_PRIORIDAD || 
                       operacion == INTERRUPCION_DESALOJO_POR_COMPACTACION)) {
 
-        // 3. ¡Ahora sí la sacamos del socket de verdad!
         recv(fd_kernel_scheduler, &operacion, sizeof(op_code), MSG_WAITALL);
 
-        // 4. Consumimos el resto del paquete
         t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
         uint32_t pid_a_interrumpir = extraer_uint32_del_buffer(buffer);
         eliminar_buffer(buffer);
 
-        // 5. Chequeamos que sea para nosotros
         if (pid_a_interrumpir == pcb_actual->pid) {
             log_info(logger, "Atendiendo interrupción %d. Desalojando PID: %d", operacion, pcb_actual->pid);
             

@@ -253,17 +253,6 @@ static void verificar_desalojo_por_prioridad(t_pcb* nuevoEnReady){
 
 }
 
-/*
-NEW->READY    
-READY->EXIT  
-READY->EXEC   
-EXEC->READY   
-EXEC->BLOCK   
-EXEC->EXIT    
-BLOCK->READY  
-BLOCK->EXIT   
-*/
-
 void agregar_a_new(t_pcb *proceso){
     proceso->estado = NEW;
     pthread_mutex_lock(&mutex_new);

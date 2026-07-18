@@ -69,8 +69,6 @@ void atender_cliente_nuevo(void *arg)
             log_error(logger, "Fallo en la conexión: Se esperaba INFO_SWAP del módulo SWAP.");
         }
 
-        // ¡Y listo! No llamamos a atender_swap() ni creamos hilos.
-        // El case termina acá y el socket queda abierto y guardado.
         break;
 
     case HANDSHAKE_KERNEL_SCHEDULER:
@@ -109,7 +107,6 @@ void atender_conexiones_multihilo(int fd_servidor)
 
             // Creamos el hilo
             pthread_t hilo_cliente;
-            // Nota: atender_cliente_nuevo debe estar definida antes que esta función
             pthread_create(&hilo_cliente, NULL, (void *)atender_cliente_nuevo, socket_para_hilo);
 
             // Desvinculamos el hilo

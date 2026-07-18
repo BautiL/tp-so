@@ -9,7 +9,6 @@
 void enviar_peticion_lectura(uint32_t pid, int socket, int offset_ms, int bytes_a_leer){
     t_paquete *paquete = crear_paquete(LECTURA_MEMORIA);
     
-    // ¡El mismo orden exacto que espera el Memory Stick!
     agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
     agregar_a_paquete(paquete, &offset_ms, sizeof(uint32_t));
     agregar_a_paquete(paquete, &bytes_a_leer, sizeof(uint32_t));
@@ -55,11 +54,8 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_b
         int disponibles = ms->tamanio - offset_ms;
         int bytes_a_leer = (bytes_restantes < disponibles) ? bytes_restantes : disponibles;
 
-        // 1. Enviamos el pedido al Stick actual (ahora con el PID)
         enviar_peticion_lectura(pid, ms->socket_fd, offset_ms, bytes_a_leer);
 
-        // 2. ¡ESPERAMOS ACÁ ADENTRO! 
-        // Así aseguramos que nos conteste este fragmento antes de pedir el siguiente
         sem_wait(&lectura->sem_fin);
 
         direccion_actual += bytes_a_leer;
@@ -70,7 +66,6 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_b
     pthread_mutex_destroy(&lectura->mutex);
     sem_destroy(&lectura->sem_fin);
 
-    // 3. ¡Empaquetamos y enviamos al Scheduler!
     t_paquete* paquete = crear_paquete(LECTURA_OK);
     agregar_a_paquete(paquete, &pid, sizeof(int));
     agregar_a_paquete(paquete, &cantidad_bytes, sizeof(int));
@@ -78,7 +73,6 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_b
     enviar_paquete(paquete, memoria->fd_scheduler);
     eliminar_paquete(paquete);
 
-    // 4. ¡Último paso! Limpiamos la RAM (Los free de Use-After-Free corregidos)
     free(lectura->buffer);
     free(lectura);
     free(key);
@@ -91,7 +85,7 @@ bool pedido_escritura(uint32_t pid, uint32_t dir_logica_inicial, uint32_t total_
     if (!traducir_direccion_logica(pid, dir_logica_inicial, total_bytes, &dir_fisica_inicial)) {
         log_error(logger, "Fallo al traducir dirección lógica %d del PID %d. Abortando escritura.",
                   dir_logica_inicial, pid);
-        return false; // el llamador ya sabe responder ESCRITURA_NO con esto
+        return false;
     }
 
     uint32_t bytes_restantes = total_bytes;
@@ -100,15 +94,13 @@ bool pedido_escritura(uint32_t pid, uint32_t dir_logica_inicial, uint32_t total_
 
     while (bytes_restantes > 0) {
         
-        // 1. Buscamos qué stick tiene esta dirección (usá tu función de Memoria)
         t_info_stick* stick_actual = obtener_ms_por_direccion(dir_actual);
         
         if (stick_actual == NULL) {
             log_error(logger, "Falla física: La dirección %d no pertenece a ningún stick conectado.", dir_actual);
-            return false; // Retornamos falso para avisar que falló
+            return false;
         }
 
-        // 2. Calculamos el offset y cuánto podemos meter en este stick
         uint32_t offset_local = dir_actual - stick_actual->base;
         uint32_t espacio_libre_en_stick = stick_actual->tamanio - offset_local;
         
@@ -121,29 +113,25 @@ bool pedido_escritura(uint32_t pid, uint32_t dir_logica_inicial, uint32_t total_
 
         log_info(logger, "IO -> Stick: Escribiendo fragmento de %d bytes", bytes_a_enviar_ahora);
 
-        // 3. REBANADO: Copiamos solo la porción de datos
         void* fragmento_a_enviar = malloc(bytes_a_enviar_ahora);
         memcpy(fragmento_a_enviar, (char*)datos_a_escribir + bytes_ya_enviados, bytes_a_enviar_ahora);
 
-        // 4. OPERATORIA DE RED: Armamos el paquete para el Memory Stick
         t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
         agregar_a_paquete(paquete, fragmento_a_enviar, bytes_a_enviar_ahora); 
         
-        enviar_paquete(paquete, stick_actual->socket_fd); // O el nombre de tu variable de socket
+        enviar_paquete(paquete, stick_actual->socket_fd);
         eliminar_paquete(paquete);
         free(fragmento_a_enviar);
 
-        // 5. ESPERAMOS CONFIRMACIÓN DEL STICK
         sem_wait(&sem_escritura_ms);
-        // 6. Avanzamos para el próximo fragmento
         bytes_restantes -= bytes_a_enviar_ahora;
         dir_actual += bytes_a_enviar_ahora;
         bytes_ya_enviados += bytes_a_enviar_ahora;
     }
     
-    return true; // Todo se escribió perfecto
+    return true;
 }
 
 void atender_scheduler(int socket_scheduler) {

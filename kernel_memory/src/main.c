@@ -24,8 +24,7 @@ int main(int argc, char* argv[]) {
     char* puerto_escucha = config_get_string_value(archivo_config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_servidor = iniciar_servidor("0.0.0.0", puerto_escucha);
 
-    // 3. Pasar el control a nuestra nueva abstracción
-    // (El programa se va a quedar bloqueado adentro de esta función)
+    // 3. Pasar el control a hilos
     atender_conexiones_multihilo(fd_servidor);
 
     // 4. Limpieza (Si por algún motivo el loop se rompe y llega hasta acá)

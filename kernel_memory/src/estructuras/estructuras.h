@@ -41,33 +41,6 @@ typedef struct {
     pthread_mutex_t mutex;
 } t_lectura_pendiente;
 
-/*
-typedef struct {
-    uint32_t pid;
-    char* path;
-    t_list* instrucciones;
-    t_contexto* contexto;
-
-    bool suspendido;
-} t_proceso;
-
-typedef struct {
-    uint32_t pc;
-    uint32_t ax;
-    uint32_t bx;
-    uint32_t cx;
-    uint32_t dx;
-    uint32_t eax;
-    uint32_t ebx;
-    uint32_t ecx;
-    uint32_t edx;
-    uint32_t si;
-    uint32_t di;
-
-    t_list* segmentos;
-} t_contexto;
-*/
-
 typedef struct {
     uint32_t sid;
     uint32_t pid;
@@ -86,14 +59,6 @@ typedef struct {
     uint32_t pid;
     uint32_t sid;
 } t_bloque_memoria;
-
-/*
-typedef struct {
-    uint32_t base;
-    uint32_t limite;
-    uint32_t tamanio;
-} t_memory_stick;
-*/
 
 extern t_kernel_memory* memoria;
 extern t_kernel_memory_config* memoria_config;
