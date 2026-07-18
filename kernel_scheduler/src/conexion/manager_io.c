@@ -245,7 +245,6 @@ void* gestionar_io(void* arg){
             agregar_a_paquete(memoria, &(pcb->cantidad_de_Bytes), sizeof(int));
             enviar_paquete(memoria, fd_cliente_kernel_Memory);
             
-            eliminar_paquete(a_enviar);
             eliminar_paquete(memoria);
             break;
         default:

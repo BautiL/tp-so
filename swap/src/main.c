@@ -113,11 +113,6 @@ void atender_peticion_kernel_memory(int socket_kernel, t_log* logger) {
                 break;
             }
 
-            case -1:
-                log_error(logger, "El Kernel Memory se desconectó. Cerrando SWAP...");
-                conectado = false;
-                break;
-
             default:
                 log_warning(logger, "Operación desconocida recibida en SWAP.");
                 break;

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <commons/log.h>
 #include <commons/config.h>
+#include <commons/string.h>
 #include <utils/utils.h>
 #include <operaciones/operaciones.h>
 #include <pthread.h>
@@ -129,33 +130,16 @@ int main(int argc, char* argv[]) {
         op_code rta_handshake;
         recv(fd_kernel, &rta_handshake, sizeof(op_code), MSG_WAITALL);
 
-        switch(config_get_int_value(config, "NUMERO")) {
-            case 1: {
-                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_1");
-                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_1");
-                break;
-            }
-            case 2: {
-                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_2");
-                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_2");
-                break;
-            }
-            case 3: {
-                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_3");
-                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_3");
-                break;
-            }
-            case 4: {
-                ip_escucha = config_get_string_value(config, "IP_ESCUCHA_MEMORY_STICK_4");
-                puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA_MEMORY_STICK_4");
-                break;
-            }
-            default: {
-                printf("Error: numero de mem_stick no contemplado");
-                return EXIT_FAILURE;
-            }
-        }
+        char* numero_stick = config_get_string_value(config, "NUMERO");
         
+        char* key_ip = string_from_format("IP_ESCUCHA_MEMORY_STICK_%s", numero_stick);
+        char* key_puerto = string_from_format("PUERTO_ESCUCHA_MEMORY_STICK_%s", numero_stick);
+        
+        ip_escucha = config_get_string_value(config, key_ip);
+        puerto_escucha = config_get_string_value(config, key_puerto);
+        
+        free(key_ip);
+        free(key_puerto);
 
         t_paquete* paquete_ms = crear_paquete(TAMANIO_STICK);
     

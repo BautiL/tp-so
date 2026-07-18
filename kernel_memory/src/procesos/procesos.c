@@ -242,7 +242,10 @@ void des_suspender_proceso(uint32_t pid) {
                          segmento->sid, pid);
                 
                 op_code codigo = COMPACTACION;
-                send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
+                t_paquete* p_compactacion = crear_paquete(codigo);
+                agregar_a_paquete(p_compactacion, &pid, sizeof(int));
+                enviar_paquete(p_compactacion, memoria->fd_scheduler);
+                eliminar_paquete(p_compactacion);
                 compactar_memoria(); // Esto pausa hasta que se compacta y avisa al scheduler
 
                 // Volvemos a buscar después de haber juntado todos los huecos libres

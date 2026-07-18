@@ -269,6 +269,11 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
         if (rta == LECTURA_OK) {
             t_buffer* buffer = recibir_buffer(stick_actual->socket_fd);
             
+            // 1. Extraemos los metadatos en el MISMO ORDEN que los metió el Stick
+            uint32_t pid_recibido = extraer_uint32_del_buffer(buffer);
+            uint32_t tamanio_recibido = extraer_uint32_del_buffer(buffer);
+            
+            // 2. Ahora sí, el puntero del buffer está parado en los datos reales
             void* fragmento_recibido = malloc(bytes_a_pedir_ahora);
             extraer_de_buffer(buffer, fragmento_recibido, bytes_a_pedir_ahora);
             eliminar_buffer(buffer);

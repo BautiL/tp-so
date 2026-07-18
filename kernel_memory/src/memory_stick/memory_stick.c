@@ -60,9 +60,10 @@ void recibir_bytes_lectura(int socket_ms) {
         extraer_de_buffer(buffer, (char*)lectura->buffer + lectura->bytes_recibidos, cantidad);
         lectura->bytes_recibidos += cantidad;
         
+        pthread_mutex_unlock(&lectura->mutex);
+
         sem_post(&lectura->sem_fin); // Destrabamos el while de pedido_lectura
         
-        pthread_mutex_unlock(&lectura->mutex);
     } else {
         log_error(logger, "Fallo de sincronización: Se recibió lectura de un PID (%d) que no existe.", pid);
     }

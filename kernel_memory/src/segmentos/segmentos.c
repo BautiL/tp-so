@@ -191,6 +191,7 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
     nuevo_segmento->pid = pid;
     nuevo_segmento->sid = sid;
     nuevo_segmento->tamanio = tamanio;
+    nuevo_segmento->suspendido = false;
     
     t_bloque_memoria* hueco_libre = buscar_hueco(tamanio);
 

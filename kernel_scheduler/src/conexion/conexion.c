@@ -134,11 +134,8 @@ void intentar_compactar()
 
     pthread_mutex_unlock(&mutex_compactacion);
 
-    t_paquete* paquete = crear_paquete(LISTO_PARA_COMPACTAR);
-
-    enviar_paquete(paquete, fd_cliente_kernel_Memory);
-
-    eliminar_paquete(paquete);
+    op_code codigo = LISTO_PARA_COMPACTAR;
+    send(fd_cliente_kernel_Memory, &codigo, sizeof(op_code), 0);
 }
 
 static void iniciar_syscall_no_bloqueante()
