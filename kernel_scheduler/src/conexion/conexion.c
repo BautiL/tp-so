@@ -11,6 +11,7 @@ int fd_cliente_kernel_Memory = -1;
 
 t_list* procesos_creandose = NULL;
 pthread_mutex_t mutex_procesos_creandose = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_envio_kernel_memory = PTHREAD_MUTEX_INITIALIZER;
 
 sem_t sem_memoria_disponible;
 
@@ -48,14 +49,18 @@ void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
     agregar_a_paquete(rutaInicial, &len, sizeof(int));
     agregar_a_paquete(rutaInicial, path, len);
     
+    pthread_mutex_lock(&mutex_envio_kernel_memory);
     enviar_paquete(rutaInicial, fd_cliente_kernel_Memory);
+    pthread_mutex_unlock(&mutex_envio_kernel_memory);
     eliminar_paquete(rutaInicial);
 }
 
 void enviar_suspension_a_memoria(int pid){
     t_paquete* paquete = crear_paquete(SUSPENDER_PROCESO);
     agregar_a_paquete(paquete,&pid,sizeof(int));
+    pthread_mutex_lock(&mutex_envio_kernel_memory);
     enviar_paquete(paquete,fd_cliente_kernel_Memory);
+    pthread_mutex_unlock(&mutex_envio_kernel_memory);
     eliminar_paquete(paquete);
 }
 
@@ -137,7 +142,9 @@ void intentar_compactar()
     pthread_mutex_unlock(&mutex_compactacion);
 
     op_code codigo = LISTO_PARA_COMPACTAR;
+    pthread_mutex_lock(&mutex_envio_kernel_memory);
     send(fd_cliente_kernel_Memory, &codigo, sizeof(op_code), 0);
+    pthread_mutex_unlock(&mutex_envio_kernel_memory);
 }
 
 static void iniciar_syscall_no_bloqueante()
@@ -206,7 +213,9 @@ static void abortar_proceso_por_fallo_memoria(uint32_t pid, char* motivo) {
 
     t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
     agregar_a_paquete(paquete, &pid, sizeof(int));
+    pthread_mutex_lock(&mutex_envio_kernel_memory);
     enviar_paquete(paquete, fd_cliente_kernel_Memory);
+    pthread_mutex_unlock(&mutex_envio_kernel_memory);
     eliminar_paquete(paquete);
 }
 //conexion con memory
@@ -382,7 +391,9 @@ void* escuchar_kernel_memory(void* arg){
                     agregar_a_paquete(a_enviar, &pendiente->pid, sizeof(int));
                     agregar_a_paquete(a_enviar, &pendiente->id_segmento, sizeof(int));
                     agregar_a_paquete(a_enviar, &pendiente->tamanio, sizeof(int));
+                    pthread_mutex_lock(&mutex_envio_kernel_memory);
                     enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
+                    pthread_mutex_unlock(&mutex_envio_kernel_memory);
                     eliminar_paquete(a_enviar);
 
                     free(pendiente);
@@ -484,7 +495,9 @@ void* escuchar_kernel_memory(void* arg){
 
                 t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
                 agregar_a_paquete(paquete, &pid, sizeof(int));
+                pthread_mutex_lock(&mutex_envio_kernel_memory);
                 enviar_paquete(paquete, fd_cliente_kernel_Memory);
+                pthread_mutex_unlock(&mutex_envio_kernel_memory);
                 eliminar_paquete(paquete);
 
                 // Limpiar la reserva (ya estaba libre desde que se reservó)
@@ -831,7 +844,9 @@ static void handle_syscall(int socket_cliente){
     agregar_a_paquete(a_enviar, &pid, sizeof(int));
     agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
     agregar_a_paquete(a_enviar, &tamanio, sizeof(int));
+    pthread_mutex_lock(&mutex_envio_kernel_memory);
     enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
+    pthread_mutex_unlock(&mutex_envio_kernel_memory);
     eliminar_paquete(a_enviar);
     break;
 }
@@ -843,7 +858,9 @@ static void handle_syscall(int socket_cliente){
         agregar_a_paquete(a_enviar, &pid, sizeof(int));
         agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
 
+        pthread_mutex_lock(&mutex_envio_kernel_memory);
         enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
+        pthread_mutex_unlock(&mutex_envio_kernel_memory);
 
         sem_post(&sem_memoria_disponible);
         
@@ -933,7 +950,9 @@ static void handle_syscall(int socket_cliente){
         mover_exec_a_exit(pcb);
         t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
         agregar_a_paquete(paquete, &pid, sizeof(int));
+        pthread_mutex_lock(&mutex_envio_kernel_memory);
         enviar_paquete(paquete, fd_cliente_kernel_Memory);
+        pthread_mutex_unlock(&mutex_envio_kernel_memory);
         eliminar_paquete(paquete);
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
@@ -1015,7 +1034,9 @@ void *atender_cliente(void* args){
                 pthread_mutex_lock(&pcb->mutex_pcb);
                 agregar_a_paquete(paquete, &pid, sizeof(int));
                 pthread_mutex_unlock(&pcb->mutex_pcb);
+                pthread_mutex_lock(&mutex_envio_kernel_memory);
                 enviar_paquete(paquete, fd_cliente_kernel_Memory);
+                pthread_mutex_unlock(&mutex_envio_kernel_memory);
                 eliminar_paquete(paquete);
                 liberar_cpu(socket_cliente);
                 log_error(logger, "##(%d)finalizó su ejecución con motivo de: SEG_FAULT",pid);

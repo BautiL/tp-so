@@ -48,31 +48,33 @@ void recibir_tamanio(int socket_memory_stick){
 
 void recibir_bytes_lectura(int socket_ms) {
     t_buffer* buffer = recibir_buffer(socket_ms);
-
     uint32_t pid = extraer_uint32_del_buffer(buffer);
     uint32_t cantidad = extraer_uint32_del_buffer(buffer);
 
     char* pid_str = string_itoa(pid);
+
+    pthread_mutex_lock(&mutex_procesos_memoria);
     t_lectura_pendiente* lectura = dictionary_get(memoria->lecturas_pendientes, pid_str);
+    pthread_mutex_unlock(&mutex_procesos_memoria);
+
     free(pid_str);
 
     if (lectura != NULL) {
-        pthread_mutex_lock(&lectura->mutex);
-        
-        // Escribimos los bytes despues del último bloque recibido
-        extraer_de_buffer(buffer, (char*)lectura->buffer + lectura->bytes_recibidos, cantidad);
-        lectura->bytes_recibidos += cantidad;
-        
+    pthread_mutex_lock(&lectura->mutex);
+        if (lectura->bytes_recibidos + cantidad <= lectura->bytes_totales) {
+            extraer_de_buffer(buffer, (char*)lectura->buffer + lectura->bytes_recibidos, cantidad);
+            lectura->bytes_recibidos += cantidad;
+        } else {
+            log_error(logger, "Overflow detectado en lectura pendiente del PID %d. Descartando fragmento.", pid);
+        }
         pthread_mutex_unlock(&lectura->mutex);
-
-        sem_post(&lectura->sem_fin); // Destrabamos el while de pedido_lectura
-        
-    } else {
-        log_error(logger, "Fallo de sincronización: Se recibió lectura de un PID (%d) que no existe.", pid);
+        sem_post(&lectura->sem_fin);
     }
+
 
     eliminar_buffer(buffer);
 }
+
 
 t_info_stick* obtener_ms_por_direccion(int direccion_actual){
     for(int i = 0; i < list_size(memoria->memory_sticks); i++){
@@ -127,7 +129,10 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         eliminar_paquete(paquete);
 
         // esperamos que conteste
+        pthread_mutex_unlock(&mutex_procesos_memoria);
         sem_wait(&lectura->sem_fin);
+        pthread_mutex_lock(&mutex_procesos_memoria);
+
 
         // pegamos este pedacito en el buffer gigante final
         memcpy((char*)datos_finales + bytes_ya_leidos, lectura->buffer, bytes_a_leer_ahora);
@@ -180,7 +185,9 @@ void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escrib
         eliminar_paquete(paquete);
         free(fragmento_a_enviar);
 
+        pthread_mutex_unlock(&mutex_procesos_memoria);
         sem_wait(&sem_escritura_ms);
+        pthread_mutex_lock(&mutex_procesos_memoria);
 
         bytes_restantes -= bytes_a_enviar_ahora;
         dir_actual += bytes_a_enviar_ahora;

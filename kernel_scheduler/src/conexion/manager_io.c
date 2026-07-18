@@ -167,22 +167,37 @@ static bool io_libre(void* ptr) {
 }
 
 static t_pcb* obtener_siguiente_bloqueado_por_tipo_io(tipo_io tipo){
-    t_pcb* pcb = NULL;
-    pthread_mutex_lock(&mutex_block);
-    for(int i = 0; i < list_size(estado_block->procesos); i++){
-        t_pcb* candidato = list_get(estado_block->procesos,i);
-        
-        if(candidato == NULL || candidato->tipo_de_io != tipo || candidato->estado_de_bloqueo != BLOCK_ESPERANDO_IO ){
-            continue;
-        }
+    t_pcb* encontrado = NULL;
 
-        pcb = candidato;
-        pcb->estado_de_bloqueo = BLOCK_EJECUTANDO_IO;
-        break;
+    pthread_mutex_lock(&mutex_block);
+    int size = list_size(estado_block->procesos);
+    t_pcb** copia = malloc(sizeof(t_pcb*) * size);
+    for (int i = 0; i < size; i++) {
+        copia[i] = list_get(estado_block->procesos, i);
     }
     pthread_mutex_unlock(&mutex_block);
-    return pcb;
+
+    for (int i = 0; i < size && encontrado == NULL; i++) {
+        t_pcb* candidato = copia[i];
+        if (candidato == NULL) continue;
+
+        pthread_mutex_lock(&(candidato->mutex_pcb));
+        bool coincide = (candidato->tipo_de_io == tipo && candidato->estado_de_bloqueo == BLOCK_ESPERANDO_IO);
+        if (coincide) {
+            candidato->estado_de_bloqueo = BLOCK_EJECUTANDO_IO;
+        }
+        pthread_mutex_unlock(&(candidato->mutex_pcb));
+
+        if (coincide) {
+            encontrado = candidato;
+        }
+    }
+
+    free(copia);
+    return encontrado;
 }
+
+
 
 void* gestionar_io(void* arg){
     

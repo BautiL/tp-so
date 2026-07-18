@@ -1,0 +1,16 @@
+==26928== Helgrind, a thread error detector
+==26928== Copyright (C) 2007-2017, and GNU GPL'd, by OpenWorks LLP et al.
+==26928== Using Valgrind-3.18.1 and LibVEX; rerun with -h for copyright info
+==26928== Command: ./bin/cpu ./src/cpu.config 1
+==26928== Parent PID: 2217
+==26928== 
+==26928== 
+==26928== Process terminating with default action of signal 2 (SIGINT)
+==26928==    at 0x49A36F0: recv (recv.c:28)
+==26928==    by 0x10D7B1: recibir_operacion (utils.c:284)
+==26928==    by 0x109E80: main (main.c:143)
+==26928== 
+==26928== Use --history-level=approx or =none to gain increased speed, at
+==26928== the cost of reduced accuracy of conflicting-access information
+==26928== For lists of detected and suppressed errors, rerun with: -s
+==26928== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
