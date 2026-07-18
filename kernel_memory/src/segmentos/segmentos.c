@@ -76,9 +76,10 @@ void compactar_memoria() {
     for(int i = 0; i < list_size(memoria->bloques_memoria); i++){
         t_bloque_memoria* bloque = list_get(memoria->bloques_memoria, i);
 
-        if(bloque->libre)
+        if(bloque->libre){
+            free(bloque);
             continue;
-
+        }
         if (bloque->base != proxima_base) {
             
             // 1. leemos los datos desde su Memory Stick actual
