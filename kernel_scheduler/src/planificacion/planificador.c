@@ -269,13 +269,19 @@ static void* temporizador_rr(void* arg) {
         usleep(quantum * 1000);
     }
 
-    if (data->cpu->pid_ejecutando == data->pid && data->cpu->rafaga_id == data->rafaga_id_esperada) {
+    pthread_mutex_lock(&mutex_cpus);
+    bool sigue_vigente = (data->cpu->pid_ejecutando == data->pid && 
+                          data->cpu->rafaga_id == data->rafaga_id_esperada);
+    pthread_mutex_unlock(&mutex_cpus);
+
+    if (sigue_vigente) {
         enviar_interrupcion(data->cpu, data->pid, INTERRUPCION_FIN_DE_QUANTUM);
     }
 
     free(data);
     return NULL;
 }
+
 
 void iniciar_quantum(t_cpu* cpu, int pid) {
     if (cpu == NULL || quantum <= 0) {
