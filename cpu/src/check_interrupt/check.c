@@ -56,7 +56,10 @@ bool check_interrupt() {
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
             t_motivo_interrupcion motivo_mapeado;
-            if (operacion == INTERRUPCION_FIN_DE_QUANTUM) motivo_mapeado = INT_QUANTUM;
+            if (operacion == INTERRUPCION_FIN_DE_QUANTUM) {
+               motivo_mapeado = INT_QUANTUM;
+               log_info(logger, "Desalojo por fin de quantum");
+            }
             else if (operacion == INTERRUPCION_DESALOJO_POR_PRIORIDAD) motivo_mapeado = INT_DESALOJO_POR_PRIORIDAD;
             else motivo_mapeado = INT_DESALOJO_POR_COMPACTACION;
             
