@@ -21,7 +21,6 @@ int main(int argc, char* argv[]) {
     logger = iniciar_logger();
 
     cargar_variables(config);
-
     conectarse_a_KernelMemory(config);
 
     //estados y semaforos  

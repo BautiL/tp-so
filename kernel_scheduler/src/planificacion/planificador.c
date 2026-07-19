@@ -16,7 +16,7 @@ void inicializar_creacion_de_proceso(int pid, int prioridad, char* path){
     log_info(logger, "Inicializando creación de proceso: PID=%d, Prioridad=%d, Path=%s", pid, prioridad, path);
     if(algoritmo_actual == MULTINIVEL){
         if(prioridad < 0 || prioridad >= cantidad_colas){
-            log_error(logger,"Prioridad invalida %d. Prioridad Maxima: %d",prioridad,cantidad_colas);
+            log_error(logger,"Prioridad invalida %d. Prioridad Maxima: %d",prioridad,(cantidad_colas-1));
             return;
         }
     }
@@ -264,7 +264,7 @@ t_pcb* seleccionar_siguiente_proceso(void) {
 
 static void* temporizador_rr(void* arg) {
     t_quantum_args* data = arg;
-
+    
     if (quantum > 0) {
         usleep(quantum * 1000);
     }

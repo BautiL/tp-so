@@ -38,14 +38,22 @@ t_algoritmo_planificacion string_a_algoritmo(char* algoritmo){
 
 void cargar_variables(t_config* config){
     char* algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
-    
+    printf(algoritmo);
      algoritmo_actual =
         string_a_algoritmo(algoritmo);
 
       if(algoritmo_actual == RR){
         quantum =
             config_get_int_value(config,"RR_QUANTUM");
+            log_info(logger, "Valor de quantum : %d", quantum);
     }
+    
+    if (algoritmo_actual == MULTINIVEL)
+    {
+        quantum = config_get_int_value(config,"RR_QUANTUM");
+        log_info(logger, "Valor de quantum : %d", quantum);
+    }
+    
     
     if (algoritmo_actual == MULTINIVEL)
     {
