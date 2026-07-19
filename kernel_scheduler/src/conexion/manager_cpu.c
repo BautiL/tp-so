@@ -51,9 +51,6 @@ void enviar_interrupcion(t_cpu* cpu, int pid,op_code code) {
     agregar_a_paquete(paquete, &pid, sizeof(int));
     enviar_paquete(paquete, cpu->socket);
     eliminar_paquete(paquete);
-    if(code == INTERRUPCION_FIN_DE_QUANTUM) {
-        log_info(logger, "## (<PID>) - Desalojado por fin de quantum");
-    }
 }
 
 void eliminar_cpu(t_cpu* cpu){

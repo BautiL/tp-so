@@ -697,9 +697,8 @@ static void handle_proceso_desalojado(int socket_cliente){
     {
     case DESALOJO_POR_FIN_DE_QUANTUM:{
         t_pcb* pcb = buscar_pcb_exec_por_pid(pid);
-        
-        mover_exec_a_ready(pcb);
         log_info(logger, "## (%d) - Desalojado por fin de quantum", pid);
+        mover_exec_a_ready(pcb);
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
         intentar_compactar();
