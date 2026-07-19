@@ -56,7 +56,9 @@ void pedido_lectura(uint32_t pid, uint32_t direccion_logica, uint32_t cantidad_b
 
         enviar_peticion_lectura(pid, ms->socket_fd, offset_ms, bytes_a_leer);
 
+        pthread_mutex_unlock(&mutex_procesos_memoria);
         sem_wait(&lectura->sem_fin);
+        pthread_mutex_lock(&mutex_procesos_memoria);
 
         direccion_actual += bytes_a_leer;
         bytes_restantes -= bytes_a_leer;

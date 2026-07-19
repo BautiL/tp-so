@@ -356,14 +356,16 @@ void mover_exec_a_block(t_pcb* proceso) {
     proceso->suspension_cancelada = false;
     proceso->ciclo_bloqueo++;
     int mi_ciclo = proceso->ciclo_bloqueo;
+    tipo_io tipo = proceso->tipo_de_io;
+    t_estado_block bloqueo = proceso->estado_de_bloqueo;
     pthread_mutex_unlock(&(proceso->mutex_pcb));
     mover_proceso(proceso, estado_exec, estado_block);
 
     iniciar_timer_suspension(proceso, mi_ciclo);
 
     // Postear el semáforo correcto según el motivo de bloqueo
-    if (proceso->estado_de_bloqueo == BLOCK_ESPERANDO_IO) {
-        switch (proceso->tipo_de_io) {
+    if (bloqueo == BLOCK_ESPERANDO_IO) {
+        switch (tipo) {
             case IO_SLEEP:
                 sem_post(&procesosBlockeadosPorIO_Sleep);
                 break;

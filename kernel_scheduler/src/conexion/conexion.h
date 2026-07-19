@@ -17,6 +17,7 @@ extern int pid_counter;
 extern t_list* procesos_creandose;
 extern pthread_mutex_t mutex_procesos_creandose;
 extern sem_t sem_memoria_disponible;
+extern pthread_mutex_t mutex_envio_kernel_memory;
 
 typedef struct {
     int socket;

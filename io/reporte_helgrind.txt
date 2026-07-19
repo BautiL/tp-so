@@ -1,0 +1,12 @@
+==26850== Helgrind, a thread error detector
+==26850== Copyright (C) 2007-2017, and GNU GPL'd, by OpenWorks LLP et al.
+==26850== Using Valgrind-3.18.1 and LibVEX; rerun with -h for copyright info
+==26850== Command: ./bin/io ./src/io.config STDIN
+==26850== Parent PID: 2211
+==26850== 
+==26850== 
+==26850== Use --history-level=approx or =none to gain increased speed, at
+==26850== the cost of reduced accuracy of conflicting-access information
+==26850== For lists of detected and suppressed errors, rerun with: -s
+==26850== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+
