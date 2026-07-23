@@ -22,7 +22,9 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
 
     switch (cod_op) {
         case HANDSHAKE_CPU:
-            log_info(logger, "Nueva CPU conectada al Memory Stick!");
+            int id_cpu;
+            recv(socket_cliente, &id_cpu, sizeof(int), MSG_WAITALL);
+            log_info(logger, "## CPU %d conectada", id_cpu);
             op_code respuesta = HANDSHAKE_OK; 
             
             if (send(socket_cliente, &respuesta, sizeof(op_code), 0) != sizeof(op_code)) {
@@ -30,7 +32,8 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             }
             break;
         case HANDSHAKE_OK:
-            log_info(logger, "Kernel memory conectada al Memory Stick!");
+            log_info(logger, "Conectado a Kernel Memory.");
+            break;
 
         case LECTURA_MEMORIA: {
             t_buffer* buffer = recibir_buffer(socket_cliente);
@@ -40,7 +43,7 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             uint32_t tamanio = extraer_uint32_del_buffer(buffer);
             destruir_buffer(buffer);
 
-            log_info(logger, "Lectura: %d bytes en Dir %d (PID: %d)", tamanio, dir_fisica, pid);
+            log_info(logger, "## Lectura de %d bytes", tamanio);
 
             void* datos = leer(dir_fisica, tamanio);
 
@@ -65,7 +68,7 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             extraer_de_buffer(buffer, datos_a_escribir, tamanio);
             destruir_buffer(buffer);
 
-            log_info(logger, "Escritura: %d bytes en Dir %d", tamanio, dir_fisica);
+            log_info(logger, "## Escritura de %d bytes", tamanio);
 
             escribir(dir_fisica, datos_a_escribir, tamanio);
             free(datos_a_escribir);
@@ -113,8 +116,8 @@ int main(int argc, char* argv[]) {
     char* puerto_escucha;
 
     if (fd_kernel != -1) {
-        op_code mi_id = HANDSHAKE_MEMORY_STICK;
-        send(fd_kernel, &mi_id, sizeof(op_code), 0);
+        op_code mi_handshake = HANDSHAKE_MEMORY_STICK;
+        send(fd_kernel, &mi_handshake, sizeof(op_code), 0);
         log_info(logger_stick, "Handshake enviado al Kernel Memory.");
         op_code rta_handshake;
         recv(fd_kernel, &rta_handshake, sizeof(op_code), MSG_WAITALL);

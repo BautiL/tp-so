@@ -87,7 +87,7 @@ void compactar_memoria() {
             
             if (datos_segmento != NULL) {
                 // 2. los escribimos en su nueva base
-                escribir_datos_en_memory_stick(proxima_base, datos_segmento, bloque->tamanio);
+                escribir_datos_en_memory_stick(proxima_base, datos_segmento, bloque->tamanio, bloque->pid);
                 
                 // 3. liberamos el buffer temporal
                 free(datos_segmento);
@@ -214,7 +214,7 @@ void crear_segmento(uint32_t pid, uint32_t sid, int tamanio) {
     actualizar_bloques_memoria(nuevo_segmento);
     agregar_segmento(nuevo_segmento);
     
-    log_info(logger, "Segmento ID %d creado en base %d para PID %d", sid, nuevo_segmento->base, pid);
+    log_info(logger, "## PID: %d - Segmento Creado %d - Tamaño: %d", pid, sid, tamanio);
     op_code respuesta_ok = CREACION_OK;
     t_paquete* a_enviar = crear_paquete(respuesta_ok);
     agregar_a_paquete(a_enviar, &pid, sizeof(int));

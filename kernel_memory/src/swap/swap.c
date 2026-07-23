@@ -147,7 +147,7 @@ void restaurar_segmento_desde_swap(t_segmento* segmento) {
         liberar_bloque_swap(numero_bloque); // Devolvemos el bloque al Bitmap
     }
 
-    escribir_datos_en_memory_stick(segmento->base, datos_segmento, segmento->tamanio);
+    escribir_datos_en_memory_stick(segmento->base, datos_segmento, segmento->tamanio, segmento->pid);
 
     free(datos_segmento); 
     free(segmento->bloques_swap);

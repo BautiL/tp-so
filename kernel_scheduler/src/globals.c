@@ -38,7 +38,6 @@ t_algoritmo_planificacion string_a_algoritmo(char* algoritmo){
 
 void cargar_variables(t_config* config){
     char* algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
-    printf(algoritmo);
      algoritmo_actual =
         string_a_algoritmo(algoritmo);
 

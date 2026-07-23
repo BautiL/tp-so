@@ -22,7 +22,7 @@ uint32_t tam_max_segmento = 0;
 t_pcb* pcb_actual = NULL;
 
 void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_real) {
-    op_code cpu_id = HANDSHAKE_CPU;
+    op_code cpu_handshake = HANDSHAKE_CPU;
     // 1. Conexión a Kernel Memory
     char* ip_memoria = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
     char* puerto_memoria = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
@@ -31,7 +31,8 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
     
     if (fd_kernel_memory != -1) {
         log_info(logger, "Conectado a Kernel Memory (FD: %d)", fd_kernel_memory);
-        send(fd_kernel_memory, &cpu_id, sizeof(op_code), 0);
+        send(fd_kernel_memory, &cpu_handshake, sizeof(op_code), 0);
+        send(fd_kernel_memory, &identificador_real, sizeof(int), 0);
         recv(fd_kernel_memory, &tam_max_segmento, sizeof(uint32_t), MSG_WAITALL);
     }
 
@@ -43,7 +44,7 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
     if (fd_kernel_scheduler != -1) {
         log_info(logger, "Conectado a Kernel Scheduler (FD: %d)", fd_kernel_scheduler);
 
-        send(fd_kernel_scheduler, &cpu_id, sizeof(op_code), 0);
+        send(fd_kernel_scheduler, &cpu_handshake, sizeof(op_code), 0);
         
         send(fd_kernel_scheduler, &identificador_real, sizeof(int), 0);
         
@@ -62,7 +63,8 @@ void conectarse_a_servidores(t_config* config, t_log* logger, int identificador_
     
     if (fd_memory_stick != -1) {
         log_info(logger, "Conectado a Memory Stick (FD: %d)", fd_memory_stick);
-        send(fd_memory_stick, &cpu_id, sizeof(op_code), 0);
+        send(fd_memory_stick, &cpu_handshake, sizeof(op_code), 0);
+        send(fd_memory_stick, &identificador_real, sizeof(int), 0);
         op_code rta_hs = recibir_operacion(fd_memory_stick);
         if (rta_hs != HANDSHAKE_OK) {
             log_warning(logger, "El Memory Stick no respondió el handshake correctamente.");

@@ -35,6 +35,7 @@ char* obtener_instruccion(uint32_t pid, uint32_t pc) {
         return NULL;
     }
 
+    log_info(logger, "## PID: %d - Obtener Instrucción: %d - Instrucción: %s", pid, pc, instruccion_real);
     // 3. Devolvemos una copia de la instrucción
     return strdup(instruccion_real);
 }

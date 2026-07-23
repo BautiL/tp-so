@@ -139,6 +139,7 @@ void crear_proceso(uint32_t pid, int length, char* path) {
 
     free(path_real);
     
+    log_info(logger, "## PID: %d - Proceso Creado", pid);
     registrar_proceso(proceso);
 }
 

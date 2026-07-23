@@ -43,7 +43,9 @@ void atender_cliente_nuevo(void *arg)
     switch (codigo_handshake)
     {
     case HANDSHAKE_CPU:
-        log_info(logger, "Handshake recibido: CPU.");
+        int id_cpu;
+        recv(socket_cliente, &id_cpu, sizeof(int), MSG_WAITALL);
+        log_info(logger, "## CPU %d conectada", id_cpu);
         send(socket_cliente, &memoria_config->segment_max_size, sizeof(int), 0);
         atender_cpu(socket_cliente);
         break;
@@ -72,7 +74,7 @@ void atender_cliente_nuevo(void *arg)
         break;
 
     case HANDSHAKE_KERNEL_SCHEDULER:
-        log_info(logger, "Handshake recibido: Scheduler.");
+        log_info(logger, "## Kernel Scheduler conectado - FD del socket: %d", socket_cliente);
         pthread_mutex_lock(&mutex_procesos_memoria);
         memoria->fd_scheduler = socket_cliente;
         pthread_mutex_unlock(&mutex_procesos_memoria);

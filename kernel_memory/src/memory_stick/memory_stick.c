@@ -13,6 +13,8 @@ void recibir_tamanio(int socket_memory_stick){
     char* puerto_ms = extraer_string_de_buffer(buffer);
     eliminar_buffer(buffer);
 
+    log_info(logger, "## Memory Stick de %d bytes conectada", tamanio);
+
     pthread_mutex_lock(&mutex_procesos_memoria);
 
     t_info_stick* memory_stick = malloc(sizeof(t_info_stick));
@@ -70,7 +72,6 @@ void recibir_bytes_lectura(int socket_ms) {
         pthread_mutex_unlock(&lectura->mutex);
         sem_post(&lectura->sem_fin);
     }
-
 
     eliminar_buffer(buffer);
 }
@@ -149,11 +150,11 @@ void* pedir_datos_a_memory_stick(uint32_t pid, int dir_fisica_inicial, uint32_t 
         dir_actual += bytes_a_leer_ahora;
         bytes_ya_leidos += bytes_a_leer_ahora;
     }
-
+    log_info(logger, "## PID: %d - LECTURA - Dir. Física: %d - Tamaño: %d", pid, dir_fisica_inicial, total_bytes);
     return datos_finales;
 }
 
-void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escribir, uint32_t total_bytes) {
+void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escribir, uint32_t total_bytes, int pid) {
     uint32_t bytes_restantes = total_bytes;
     uint32_t dir_actual = dir_fisica_inicial;
     uint32_t bytes_ya_enviados = 0;
@@ -193,6 +194,7 @@ void escribir_datos_en_memory_stick(int dir_fisica_inicial, void* datos_a_escrib
         dir_actual += bytes_a_enviar_ahora;
         bytes_ya_enviados += bytes_a_enviar_ahora;
     }
+    log_info(logger, "## PID: %d - ESCRITURA - Dir. Física: %d - Tamaño: %d", pid, dir_fisica_inicial, total_bytes);
 }
 
 void atender_memory_stick(int socket_memory_stick){

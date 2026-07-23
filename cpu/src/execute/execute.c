@@ -6,8 +6,18 @@
 #include "mmu/mmu.h"
 #include "cpu.h"
 
-void loguear_escritura_lectura(char* leer_escribir, uint32_t dir_fisica, char* valor) {
-    log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %s", pcb_actual->pid, leer_escribir, dir_fisica, valor);
+void loguear_escritura_lectura(int total_bytes, void* valor, uint32_t dir_fisica, char* leer_escribir) {
+    if (total_bytes == 4) {
+        uint32_t valor_numerico = *(uint32_t*)valor;
+        log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %u", pcb_actual->pid, leer_escribir, dir_fisica, valor_numerico);
+    } 
+    else if (total_bytes == 1) {
+        uint8_t valor_numerico = *(uint8_t*)valor;
+        log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %u", pcb_actual->pid, leer_escribir, dir_fisica, valor_numerico);
+    } 
+    else {
+        log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %.*s", pcb_actual->pid, leer_escribir, dir_fisica, total_bytes, (char*)valor);
+    }
 }
 
 void escribir_valor_registro(char* nombre_registro, uint32_t valor) {
@@ -281,7 +291,7 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
         dir_actual += bytes_a_pedir_ahora; 
         bytes_ya_leidos += bytes_a_pedir_ahora;
     }
-
+    loguear_escritura_lectura(total_bytes_a_leer, buffer_consolidado, dir_fisica_inicial, "LEER");
     return buffer_consolidado;
 }
 
@@ -353,6 +363,7 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         dir_actual += bytes_a_enviar_ahora;
         bytes_ya_enviados += bytes_a_enviar_ahora;
     }
+    loguear_escritura_lectura(total_bytes, datos_a_escribir, dir_fisica_inicial, "ESCRIBIR");
 }
 
 void aumentar_pc() {
@@ -381,6 +392,7 @@ void set(char* registro, char* valor) {
 }
 
 void mov_in(char* registro_destino, bool requiere_traduccion) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MOV_IN", registro_destino);
     uint32_t bytes_a_leer = obtener_tamanio_registro(registro_destino);
     uint32_t dir_logica = pcb_actual->registros.si;
     uint32_t dir_fisica = 0;
@@ -401,8 +413,6 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
     free(datos_crudos);
 
     escribir_valor_registro(registro_destino, valor_final);
-    
-    log_info(logger, "MOV_IN exitoso. Se guardó %d en %s", valor_final, registro_destino);
 
     if(!strcmp(registro_destino, "PC")==0) {
         aumentar_pc();
@@ -410,6 +420,7 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
 }
 
 void mov_out(char* registro_origen, bool requiere_traduccion) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MOV_OUT", registro_origen);
     log_warning(logger, "DEBUG MMU: DI vale %d | tam_max_segmento vale %d", 
             pcb_actual->registros.di, tam_max_segmento);
     uint32_t bytes_a_escribir = obtener_tamanio_registro(registro_origen);
@@ -427,8 +438,6 @@ void mov_out(char* registro_origen, bool requiere_traduccion) {
     }
 
     escribir_memoria_consolidada(dir_fisica, &valor_a_escribir, bytes_a_escribir);
-
-    log_info(logger, "MOV_OUT exitoso. Se escribió %d en Dir Física %d", valor_a_escribir, dir_fisica);
 
     aumentar_pc();
 }
@@ -479,6 +488,7 @@ void jnz(char* registro, char* instruccion) {
 }
 
 void copy_mem(char* registro_tamanio, bool requiere_traduccion) {
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "COPY_MEM", registro_tamanio);
     uint32_t bytes_a_copiar = leer_valor_registro(registro_tamanio);
     
     uint32_t dir_logica_origen = pcb_actual->registros.si;
