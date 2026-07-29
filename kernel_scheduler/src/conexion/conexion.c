@@ -838,17 +838,17 @@ static void handle_syscall(int socket_cliente){
             log_info(logger, "## (%d) MEM_ALLOC holdeado: compactación en curso", pid);
         break;
     }
-    pthread_mutex_unlock(&mutex_compactacion);
-    t_paquete* a_enviar = crear_paquete(CREAR_SEGMENTO);
-    agregar_a_paquete(a_enviar, &pid, sizeof(int));
-    agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
-    agregar_a_paquete(a_enviar, &tamanio, sizeof(int));
-    pthread_mutex_lock(&mutex_envio_kernel_memory);
-    enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
-    pthread_mutex_unlock(&mutex_envio_kernel_memory);
-    eliminar_paquete(a_enviar);
-    break;
-}
+        pthread_mutex_unlock(&mutex_compactacion);
+        t_paquete* a_enviar = crear_paquete(CREAR_SEGMENTO);
+        agregar_a_paquete(a_enviar, &pid, sizeof(int));
+        agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
+        agregar_a_paquete(a_enviar, &tamanio, sizeof(int));
+        pthread_mutex_lock(&mutex_envio_kernel_memory);
+        enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
+        pthread_mutex_unlock(&mutex_envio_kernel_memory);
+        eliminar_paquete(a_enviar);
+        break;
+    }
     case MEM_FREE:{
         iniciar_syscall_no_bloqueante();
         int id_segmento;

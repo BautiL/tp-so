@@ -199,6 +199,7 @@ int cliente_Handshake(int socket_cliente, op_code codigoOperacion, t_log* logger
 char* recibir_string(int socket);
 
 uint32_t extraer_uint32_del_buffer(t_buffer* buffer);
+uint8_t extraer_uint8_del_buffer(t_buffer* buffer);
 
 op_code recibir_operacion(int socket_cliente);
 

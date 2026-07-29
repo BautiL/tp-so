@@ -84,6 +84,7 @@ void manejar_bsod(){
     mover_todos_a_exit(estado_exec);
     mover_todos_a_exit(estado_block);
     mover_todos_a_exit(estado_suspend_ready);
+    mover_todos_a_exit(estado_suspend_block);
 
     exit(EXIT_FAILURE);
 }

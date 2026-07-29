@@ -124,6 +124,7 @@ void compactar_memoria() {
     log_info(logger, "Compactación finalizada. Nueva base libre arranca en: %d", proxima_base);
 
     op_code codigo = COMPACTACION_FINALIZADA;
+    usleep(memoria_config->compaction_delay);
     send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
 }
 
@@ -286,25 +287,11 @@ bool asegurar_segmento_en_ram(t_segmento* segmento, uint32_t pid) {
     t_bloque_memoria* hueco_libre = buscar_hueco(segmento->tamanio);
 
     if (hueco_libre == NULL) {
-        log_info(logger, "No hay hueco continuo para restaurar el segmento %d del PID %d. Solicitando compactación...",
-                 segmento->sid, pid);
-
-        op_code codigo = COMPACTACION;
-        t_paquete* p_compactacion = crear_paquete(codigo);
-        agregar_a_paquete(p_compactacion, &pid, sizeof(int));
-        enviar_paquete(p_compactacion, memoria->fd_scheduler);
-        eliminar_paquete(p_compactacion);
-
-        compactar_memoria(); // pausa y hace el ida y vuelta con el Scheduler
-
-        hueco_libre = buscar_hueco(segmento->tamanio);
-
-        if (hueco_libre == NULL) {
-            log_error(logger, "OOM: No se pudo restaurar el segmento %d del PID %d ni compactando.",
-                      segmento->sid, pid);
-            return false;
-        }
+        log_error(logger, "OOM: No se pudo restaurar el segmento %d del PID %d.",
+                    segmento->sid, pid);
+        return false;
     }
+    
 
     segmento->base = hueco_libre->base;
     actualizar_bloques_memoria(segmento);

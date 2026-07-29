@@ -20,10 +20,10 @@ void actualizar_contexto_en_memoria(t_pcb* pcb, int socket_memoria) {
 
     agregar_a_paquete(paquete, &(pcb->pid), sizeof(uint32_t));
     agregar_a_paquete(paquete, &(pcb->registros.pc), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &(pcb->registros.ax), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &(pcb->registros.bx), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &(pcb->registros.cx), sizeof(uint32_t));
-    agregar_a_paquete(paquete, &(pcb->registros.dx), sizeof(uint32_t));
+    agregar_a_paquete(paquete, &(pcb->registros.ax), sizeof(uint8_t));
+    agregar_a_paquete(paquete, &(pcb->registros.bx), sizeof(uint8_t));
+    agregar_a_paquete(paquete, &(pcb->registros.cx), sizeof(uint8_t));
+    agregar_a_paquete(paquete, &(pcb->registros.dx), sizeof(uint8_t));
     agregar_a_paquete(paquete, &(pcb->registros.eax), sizeof(uint32_t));
     agregar_a_paquete(paquete, &(pcb->registros.ebx), sizeof(uint32_t));
     agregar_a_paquete(paquete, &(pcb->registros.ecx), sizeof(uint32_t));

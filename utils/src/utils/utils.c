@@ -273,8 +273,13 @@ char* recibir_string(int socket) {
 
 uint32_t extraer_uint32_del_buffer(t_buffer* buffer) {
     uint32_t valor;
-    // Usamos tu función genérica indicando que queremos sacar 4 bytes
     extraer_de_buffer(buffer, &valor, sizeof(uint32_t));
+    return valor;
+}
+
+uint8_t extraer_uint8_del_buffer(t_buffer* buffer) {
+    uint8_t valor;
+    extraer_de_buffer(buffer, &valor, sizeof(uint8_t));
     return valor;
 }
 

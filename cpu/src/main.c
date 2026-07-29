@@ -95,10 +95,10 @@ t_pcb* deserializar_pcb(t_buffer* buffer) {
 
     pcb->pid = extraer_uint32_del_buffer(buffer);
     pcb->registros.pc = extraer_uint32_del_buffer(buffer);
-    pcb->registros.ax = extraer_uint32_del_buffer(buffer);
-    pcb->registros.bx = extraer_uint32_del_buffer(buffer);
-    pcb->registros.cx = extraer_uint32_del_buffer(buffer);
-    pcb->registros.dx = extraer_uint32_del_buffer(buffer);
+    pcb->registros.ax = extraer_uint8_del_buffer(buffer);
+    pcb->registros.bx = extraer_uint8_del_buffer(buffer);
+    pcb->registros.cx = extraer_uint8_del_buffer(buffer);
+    pcb->registros.dx = extraer_uint8_del_buffer(buffer);
     pcb->registros.eax = extraer_uint32_del_buffer(buffer);
     pcb->registros.ebx = extraer_uint32_del_buffer(buffer);
     pcb->registros.ecx = extraer_uint32_del_buffer(buffer);

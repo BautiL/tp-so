@@ -12,6 +12,7 @@ t_log* logger_stick;
 void* espacio_memoria;
 pthread_mutex_t mutex_espacio_memoria = PTHREAD_MUTEX_INITIALIZER;
 int socket_kernel;
+int memory_delay;
 
 void atender_peticion_cpu(int socket_cliente, t_log* logger) {
     op_code cod_op = recibir_operacion(socket_cliente);
@@ -38,6 +39,7 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             break;
 
         case LECTURA_MEMORIA: {
+            usleep(memory_delay);
             t_buffer* buffer = recibir_buffer(socket_cliente);
             
             uint32_t pid = extraer_uint32_del_buffer(buffer);
@@ -62,6 +64,7 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
         }
 
         case ESCRITURA_MEMORIA: {
+            usleep(memory_delay);
             t_buffer* buffer = recibir_buffer(socket_cliente);
             uint32_t dir_fisica = extraer_uint32_del_buffer(buffer);
             uint32_t tamanio = extraer_uint32_del_buffer(buffer);
@@ -111,6 +114,7 @@ int main(int argc, char* argv[]) {
     espacio_memoria = malloc(tamanio);
     memset(espacio_memoria, 0, tamanio);
 
+    memory_delay = config_get_int_value(config, "MEMORY_DELAY");
     char* ip_kernel_memory = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
     char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_kernel = crear_conexion(ip_kernel_memory, puerto_kernel_memory);

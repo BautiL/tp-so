@@ -219,32 +219,17 @@ void des_suspender_proceso(uint32_t pid) {
             
             t_bloque_memoria* hueco_libre = buscar_hueco(segmento->tamanio);
 
-            // si no hay hueco intentamos compactar
+            // si no hay hueco nos quedamos sin ram
             if (hueco_libre == NULL) {
-                log_info(logger, "No hay hueco continuo para restaurar segmento %d del PID %d. Solicitando compactación.", 
-                         segmento->sid, pid);
+                log_error(logger, "Out of Memory (OOM): No hay memoria total suficiente para des-suspender PID %d", pid);
                 
-                op_code codigo = COMPACTACION;
-                t_paquete* p_compactacion = crear_paquete(codigo);
-                agregar_a_paquete(p_compactacion, &pid, sizeof(int));
-                enviar_paquete(p_compactacion, memoria->fd_scheduler);
-                eliminar_paquete(p_compactacion);
-                compactar_memoria();
-
-                // volvemos a buscar después de haber juntado todos los huecos libres
-                hueco_libre = buscar_hueco(segmento->tamanio);
-
-                // si no hay hueco nos quedamos sin ram
-                if (hueco_libre == NULL) {
-                    log_error(logger, "Out of Memory (OOM): No hay memoria total suficiente para des-suspender PID %d", pid);
-                    
-                    op_code respuesta_error = DESUSPENSION_NO;
-                    send(memoria->fd_scheduler, &respuesta_error, sizeof(op_code), 0);
-                    
-                    list_destroy(lista_segmentos);
-                    return; 
-                }
+                op_code respuesta_error = DESUSPENSION_NO;
+                send(memoria->fd_scheduler, &respuesta_error, sizeof(op_code), 0);
+                
+                list_destroy(lista_segmentos);
+                return; 
             }
+            
 
             segmento->base = hueco_libre->base;
 

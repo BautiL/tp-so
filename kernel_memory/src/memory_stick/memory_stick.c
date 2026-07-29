@@ -47,6 +47,10 @@ void recibir_tamanio(int socket_memory_stick){
     memoria->tamanio_total = memoria->tamanio_total + tamanio;
 
     pthread_mutex_unlock(&mutex_procesos_memoria);
+    op_code disponible = MEMORIA_DISPONIBLE;
+    t_paquete* p = crear_paquete(disponible);
+    enviar_paquete(p, memoria->fd_scheduler);
+    eliminar_paquete(p);
 }
 
 void recibir_bytes_lectura(int socket_ms) {

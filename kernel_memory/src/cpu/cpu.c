@@ -41,6 +41,7 @@ char* obtener_instruccion(uint32_t pid, uint32_t pc) {
 }
 
 void manejar_pedido_instruccion(int socket_cpu) {
+    usleep(memoria_config->instruction_delay);
     t_buffer* buffer = recibir_buffer(socket_cpu);
 
     uint32_t pid;
@@ -63,17 +64,17 @@ void enviar_contexto(int socket_cpu, int pid){
 
     t_paquete* paquete = crear_paquete(CONTEXTO_EJECUCION);
     agregar_a_paquete(paquete, &pid, sizeof(int));
-    agregar_a_paquete(paquete, &proceso->contexto->pc, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->ax, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->bx, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->cx, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->dx, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->eax, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->ebx, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->ecx, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->edx, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->si, sizeof(int32_t));
-    agregar_a_paquete(paquete, &proceso->contexto->di, sizeof(int32_t));
+    agregar_a_paquete(paquete, &proceso->contexto->pc, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &proceso->contexto->ax, sizeof(uint8_t));
+    agregar_a_paquete(paquete, &proceso->contexto->bx, sizeof(uint8_t));
+    agregar_a_paquete(paquete, &proceso->contexto->cx, sizeof(uint8_t));
+    agregar_a_paquete(paquete, &proceso->contexto->dx, sizeof(uint8_t));
+    agregar_a_paquete(paquete, &proceso->contexto->eax, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &proceso->contexto->ebx, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &proceso->contexto->ecx, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &proceso->contexto->edx, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &proceso->contexto->si, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &proceso->contexto->di, sizeof(uint32_t));
     
     // =================================================================
     // ENVIAR LOS SEGMENTOS LINEALMENTE
@@ -116,10 +117,10 @@ void actualizar_contexto(int socket_cpu, t_buffer* buffer){
     t_proceso* proceso = buscar_proceso(pid);
 
     proceso->contexto->pc = extraer_uint32_del_buffer(buffer);
-    proceso->contexto->ax = extraer_uint32_del_buffer(buffer);
-    proceso->contexto->bx = extraer_uint32_del_buffer(buffer);
-    proceso->contexto->cx = extraer_uint32_del_buffer(buffer);
-    proceso->contexto->dx = extraer_uint32_del_buffer(buffer);
+    proceso->contexto->ax = extraer_uint8_del_buffer(buffer);
+    proceso->contexto->bx = extraer_uint8_del_buffer(buffer);
+    proceso->contexto->cx = extraer_uint8_del_buffer(buffer);
+    proceso->contexto->dx = extraer_uint8_del_buffer(buffer);
     proceso->contexto->eax = extraer_uint32_del_buffer(buffer);
     proceso->contexto->ebx = extraer_uint32_del_buffer(buffer);
     proceso->contexto->ecx = extraer_uint32_del_buffer(buffer);
