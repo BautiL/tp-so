@@ -342,7 +342,7 @@ void* escuchar_kernel_memory(void* arg){
             }
             case COMPACTACION:{
             activar_compactacion();
-            log_info(logger, "##Inicio de compactación");
+            log_info(logger, "## Inicio de compactación");
 
             t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
             int pid_trigger;
@@ -955,7 +955,7 @@ static void handle_syscall(int socket_cliente){
         eliminar_paquete(paquete);
         liberar_cpu(socket_cliente);
         eliminar_buffer(buffer);
-        log_info(logger, "##(%d)finalizó su ejecución con motivo de: Finalizacion_Correcta",pid);
+        log_info(logger, "##(%d) finalizó su ejecución con motivo de: Finalizacion_Correcta",pid);
         break;
     }
     default:
@@ -1038,7 +1038,7 @@ void *atender_cliente(void* args){
                 pthread_mutex_unlock(&mutex_envio_kernel_memory);
                 eliminar_paquete(paquete);
                 liberar_cpu(socket_cliente);
-                log_error(logger, "##(%d)finalizó su ejecución con motivo de: SEG_FAULT",pid);
+                log_error(logger, "##(%d) finalizó su ejecución con motivo de: SEG_FAULT",pid);
                 eliminar_buffer(buffer);
                 break;
             }

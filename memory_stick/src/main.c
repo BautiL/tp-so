@@ -123,6 +123,7 @@ int main(int argc, char* argv[]) {
         log_info(logger_stick, "Handshake enviado al Kernel Memory.");
         op_code rta_handshake;
         recv(fd_kernel, &rta_handshake, sizeof(op_code), MSG_WAITALL);
+        log_info(logger_stick, "## Conectado a Kernel Memory.");
 
         char* numero_stick = config_get_string_value(config, "NUMERO");
         

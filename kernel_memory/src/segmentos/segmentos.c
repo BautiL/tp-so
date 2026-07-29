@@ -59,6 +59,7 @@ t_bloque_memoria* buscar_hueco_worst_fit(uint32_t tamanio_necesario){
         }
     }
 
+    log_info(logger, "Peor hueco encontrado: Base=%d, Tamaño=%d", peor_hueco? peor_hueco->base : -1, peor_hueco ? peor_hueco->tamanio : -1);
     return peor_hueco;
 }
 

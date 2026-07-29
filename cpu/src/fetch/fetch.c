@@ -30,7 +30,7 @@ void fetch() {
         char* instruccion = recibir_string(fd_kernel_memory);
 
         if (instruccion != NULL) {
-            log_info(logger, "##PID: %u - FETCH - Program Counter: %u", pcb_actual->pid, pcb_actual->registros.pc);
+            log_info(logger, "## PID: %u - FETCH - Program Counter: %u", pcb_actual->pid, pcb_actual->registros.pc);
             decode(instruccion);
             free(instruccion);
         }
