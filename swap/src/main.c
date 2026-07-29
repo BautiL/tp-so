@@ -100,8 +100,13 @@ void atender_peticion_kernel_memory(int socket_kernel, t_log* logger) {
                 break;
             }
 
+            case -1: {
+                log_error(logger, "Kernel memory desconectado");
+                exit(0);
+            }
+
             default:
-                log_warning(logger, "Operación desconocida recibida en SWAP.");
+                log_warning(logger, "Operación desconocida recibida en SWAP: %d.", cod_op);
                 break;
         }
     }

@@ -11,12 +11,14 @@
 t_log* logger_stick;
 void* espacio_memoria;
 pthread_mutex_t mutex_espacio_memoria = PTHREAD_MUTEX_INITIALIZER;
+int socket_kernel;
 
 void atender_peticion_cpu(int socket_cliente, t_log* logger) {
     op_code cod_op = recibir_operacion(socket_cliente);
     
-    if (cod_op == -1) {
-        log_warning(logger, "Un cliente se desconectó.");
+    if (cod_op == -1 && socket_cliente == socket_kernel) {
+        log_error(logger, "Kernel Memory desconectado.");
+        exit(0);
         return;
     }
 
@@ -85,7 +87,7 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
 }
 
 void* escuchar_al_kernel(void* arg) {
-    int socket_kernel = *(int*)arg;
+    socket_kernel = *(int*)arg;
     
     log_info(logger_stick, "Hilo dedicado escuchando al Kernel Memory en socket %d", socket_kernel);
     

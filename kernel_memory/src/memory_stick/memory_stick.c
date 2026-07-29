@@ -3,6 +3,7 @@
 #include "memory_stick.h"
 #include "../estructuras/estructuras.h"
 #include "../logger/logger.h"
+#include "signal.h"
 
 void recibir_tamanio(int socket_memory_stick){
     t_buffer* buffer = recibir_buffer(socket_memory_stick);
@@ -212,6 +213,8 @@ void atender_memory_stick(int socket_memory_stick){
             pthread_mutex_lock(&mutex_procesos_memoria);
             send(memoria->fd_scheduler, &respuesta, sizeof(op_code), 0);
             pthread_mutex_unlock(&mutex_procesos_memoria);
+            log_error(logger, "BSOD: APAGANDO SISTEMA");
+            raise(SIGINT);
             return;
         }
 
