@@ -41,7 +41,7 @@ char* obtener_instruccion(uint32_t pid, uint32_t pc) {
 }
 
 void manejar_pedido_instruccion(int socket_cpu) {
-    usleep(memoria_config->instruction_delay);
+    usleep(memoria_config->instruction_delay * 1000);
     t_buffer* buffer = recibir_buffer(socket_cpu);
 
     uint32_t pid;

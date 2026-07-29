@@ -39,7 +39,7 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             break;
 
         case LECTURA_MEMORIA: {
-            usleep(memory_delay);
+            usleep(memory_delay * 1000);
             t_buffer* buffer = recibir_buffer(socket_cliente);
             
             uint32_t pid = extraer_uint32_del_buffer(buffer);
@@ -64,7 +64,7 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
         }
 
         case ESCRITURA_MEMORIA: {
-            usleep(memory_delay);
+            usleep(memory_delay * 1000);
             t_buffer* buffer = recibir_buffer(socket_cliente);
             uint32_t dir_fisica = extraer_uint32_del_buffer(buffer);
             uint32_t tamanio = extraer_uint32_del_buffer(buffer);

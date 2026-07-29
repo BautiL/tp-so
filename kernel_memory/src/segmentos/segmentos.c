@@ -125,7 +125,7 @@ void compactar_memoria() {
     log_info(logger, "Compactación finalizada. Nueva base libre arranca en: %d", proxima_base);
 
     op_code codigo = COMPACTACION_FINALIZADA;
-    usleep(memoria_config->compaction_delay);
+    usleep(memoria_config->compaction_delay * 1000);
     send(memoria->fd_scheduler, &codigo, sizeof(op_code), 0);
 }
 
