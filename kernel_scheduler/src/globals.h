@@ -32,6 +32,8 @@ extern int syscalls_no_bloqueantes_en_curso;
 extern int pid_esperando_compactacion;
 extern bool desalojos_enviados;
 extern pthread_mutex_t mutex_bsod;
+extern t_list* pids_fallidos_esta_ronda;
+extern pthread_mutex_t mutex_pids_fallidos;
 
 //cola de mem_alloc holdeados mientras hay compactación
 typedef struct {

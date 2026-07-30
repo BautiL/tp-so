@@ -14,6 +14,9 @@ int pid_esperando_compactacion = -1;
 bool desalojos_enviados = false;
 pthread_mutex_t mutex_bsod = PTHREAD_MUTEX_INITIALIZER;
 
+t_list* pids_fallidos_esta_ronda = NULL;
+pthread_mutex_t mutex_pids_fallidos = PTHREAD_MUTEX_INITIALIZER;
+
 t_list* mem_allocs_holdeados = NULL;
 pthread_mutex_t mutex_mem_allocs_holdeados = PTHREAD_MUTEX_INITIALIZER;
 

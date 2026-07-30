@@ -21,6 +21,7 @@ sem_t sem_memoria_disponible;
 void inicializar_listas_y_semaforos_auxiliares_de_conexion(){
     procesos_creandose = list_create();
     mem_allocs_holdeados = list_create();
+    pids_fallidos_esta_ronda = list_create();
     sem_init(&sem_memoria_disponible,0,0);
     sem_init(&sem_fin_compactacion, 0, 0);
 }
@@ -336,9 +337,18 @@ void* escuchar_kernel_memory(void* arg){
             }
             case DESUSPENSION_NO:{
                 pthread_mutex_lock(&mutex_desuspension);
+                int pid_que_fallo = pid_en_desuspension;
                 desuspension_en_curso = false;
                 pid_en_desuspension = -1;
                 pthread_mutex_unlock(&mutex_desuspension);
+
+                int* copia = malloc(sizeof(int));
+                *copia = pid_que_fallo;
+                pthread_mutex_lock(&mutex_pids_fallidos);
+                list_add(pids_fallidos_esta_ronda, copia);
+                pthread_mutex_unlock(&mutex_pids_fallidos);
+
+                intentar_desuspender(); // sigue con el próximo de la lista ordenada
                 break;
             }
             case COMPACTACION:{

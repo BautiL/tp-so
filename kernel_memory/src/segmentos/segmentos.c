@@ -326,3 +326,77 @@ bool traducir_direccion_logica(uint32_t pid, uint32_t direccion_logica, uint32_t
     *direccion_fisica_resultado = segmento->base + desplazamiento;
     return true;
 }
+
+static t_list* clonar_bloques(t_list* original) {
+    t_list* copia = list_create();
+    for (int i = 0; i < list_size(original); i++) {
+        t_bloque_memoria* b = list_get(original, i);
+        t_bloque_memoria* nuevo = malloc(sizeof(t_bloque_memoria));
+        *nuevo = *b;
+        list_add(copia, nuevo);
+    }
+    return copia;
+}
+
+static t_bloque_memoria* buscar_hueco_en_lista(t_list* bloques, uint32_t tamanio) {
+    char* algoritmo = memoria_config->allocation_strategy;
+    t_bloque_memoria* candidato = NULL;
+
+    for (int i = 0; i < list_size(bloques); i++) {
+        t_bloque_memoria* b = list_get(bloques, i);
+        if (!b->libre || b->tamanio < tamanio) continue;
+
+        if (strcmp(algoritmo, "BEST") == 0) {
+            if (candidato == NULL || b->tamanio < candidato->tamanio) candidato = b;
+        } else {
+            if (candidato == NULL || b->tamanio > candidato->tamanio) candidato = b;
+        }
+    }
+    return candidato;
+}
+
+static void reservar_en_lista(t_list* bloques, t_bloque_memoria* hueco, uint32_t tamanio) {
+    int sobrante = hueco->tamanio - tamanio;
+    hueco->libre = false;
+    hueco->tamanio = tamanio;
+
+    if (sobrante > 0) {
+        t_bloque_memoria* resto = calloc(1, sizeof(t_bloque_memoria));
+        resto->base = hueco->base + tamanio;
+        resto->tamanio = sobrante;
+        resto->libre = true;
+        resto->pid = -1;
+        resto->sid = -1;
+
+        int index_hueco = -1;
+        for (int i = 0; i < list_size(bloques); i++) {
+            if (list_get(bloques, i) == hueco) { index_hueco = i; break; }
+        }
+        list_add_in_index(bloques, index_hueco + 1, resto);
+    }
+}
+
+// Dry run: NO modifica memoria->bloques_memoria ni mueve un solo byte de datos.
+// Devuelve true solo si TODOS los segmentos suspendidos del proceso encuentran
+// hueco de una, sin necesidad de compactar.
+bool puede_desuspenderse_sin_compactar(t_proceso* proceso) {
+    t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
+    t_list* clon = clonar_bloques(memoria->bloques_memoria);
+    bool entra = true;
+
+    for (int i = 0; i < list_size(claves) && entra; i++) {
+        t_segmento* s = dictionary_get(proceso->contexto->tabla_segmentos, list_get(claves, i));
+        if (!s->suspendido) continue;
+
+        t_bloque_memoria* hueco = buscar_hueco_en_lista(clon, s->tamanio);
+        if (hueco == NULL) {
+            entra = false;
+        } else {
+            reservar_en_lista(clon, hueco, s->tamanio);
+        }
+    }
+
+    list_destroy(claves);
+    list_destroy_and_destroy_elements(clon, free);
+    return entra;
+}

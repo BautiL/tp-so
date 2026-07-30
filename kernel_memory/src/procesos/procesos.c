@@ -209,44 +209,32 @@ void des_suspender_proceso(uint32_t pid) {
         return;
     }
 
+    if (!puede_desuspenderse_sin_compactar(proceso)) {
+        log_info(logger, "PID %d no entra sin compactar. Se pospone hasta otro evento de memoria.", pid);
+        op_code respuesta = DESUSPENSION_NO;
+        send(memoria->fd_scheduler, &respuesta, sizeof(op_code), 0);
+        return;
+    }
+
+    // Ya sabemos que TODOS los segmentos entran: acá no puede fallar ni hace
+    // falta compactar.
     t_list* lista_segmentos = dictionary_elements(proceso->contexto->tabla_segmentos);
 
     for (int i = 0; i < list_size(lista_segmentos); i++) {
-        
         t_segmento* segmento = (t_segmento*) list_get(lista_segmentos, i);
-
         if (segmento->suspendido) {
-            
             t_bloque_memoria* hueco_libre = buscar_hueco(segmento->tamanio);
-
-            // si no hay hueco nos quedamos sin ram
-            if (hueco_libre == NULL) {
-                log_error(logger, "Out of Memory (OOM): No hay memoria total suficiente para des-suspender PID %d", pid);
-                
-                op_code respuesta_error = DESUSPENSION_NO;
-                send(memoria->fd_scheduler, &respuesta_error, sizeof(op_code), 0);
-                
-                list_destroy(lista_segmentos);
-                return; 
-            }
-            
-
             segmento->base = hueco_libre->base;
-
             actualizar_bloques_memoria(segmento);
-
             restaurar_segmento_desde_swap(segmento);
-
-            
         }
     }
     
     list_destroy(lista_segmentos);
 
+    log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
     t_paquete* p_ok = crear_paquete(DESUSPENSION_OK);
     agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
     enviar_paquete(p_ok, memoria->fd_scheduler);
     eliminar_paquete(p_ok);
-
-    log_info(logger, "Proceso PID %d des-suspendido exitosamente.", pid);
 }

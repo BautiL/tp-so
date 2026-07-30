@@ -26,5 +26,6 @@ void inicializarPlanificadorMedianoPlazo(void);
 void inicializarPlanificadorCortoPlazo(void);
 
 void finalizar_proceso(int pid);
+void intentar_desuspender();
 
 #endif

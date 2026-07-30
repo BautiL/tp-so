@@ -109,29 +109,34 @@ static bool comparar_suspendidos_por_prioridad_y_por_tiempo(void* a, void* b){
     return pcbA->tiempo_suspendido < pcbB->tiempo_suspendido;
 }
 
-static void intentar_desuspender(){
+void intentar_desuspender(){
     pthread_mutex_lock(&mutex_suspend_ready);
     list_sort(estado_suspend_ready->procesos, comparar_suspendidos_por_prioridad_y_por_tiempo);
-    t_pcb* pcbAdesuspender = list_get(estado_suspend_ready->procesos, 0);
+
+    t_pcb* candidato = NULL;
+    pthread_mutex_lock(&mutex_pids_fallidos);
+    for (int i = 0; i < list_size(estado_suspend_ready->procesos) && candidato == NULL; i++) {
+        t_pcb* pcb = list_get(estado_suspend_ready->procesos, i);
+        bool ya_fallo = false;
+        for (int j = 0; j < list_size(pids_fallidos_esta_ronda); j++) {
+            if (*(int*)list_get(pids_fallidos_esta_ronda, j) == pcb->pid) { ya_fallo = true; break; }
+        }
+        if (!ya_fallo) candidato = pcb;
+    }
+    pthread_mutex_unlock(&mutex_pids_fallidos);
     pthread_mutex_unlock(&mutex_suspend_ready);
 
+    if (candidato == NULL) return; // nadie de los suspendidos entra en esta ronda
+
     pthread_mutex_lock(&mutex_desuspension);
-
-        if(desuspension_en_curso){
-            pthread_mutex_unlock(&mutex_desuspension);
-            return;
-        }
-
-        desuspension_en_curso = true;
-        pid_en_desuspension = pcbAdesuspender->pid;
-
+    if (desuspension_en_curso) { pthread_mutex_unlock(&mutex_desuspension); return; }
+    desuspension_en_curso = true;
+    pid_en_desuspension = candidato->pid;
     pthread_mutex_unlock(&mutex_desuspension);
 
     t_paquete* a_enviar = crear_paquete(DES_SUSPENDER_PROCESO);
-    agregar_a_paquete(a_enviar, &(pcbAdesuspender->pid), sizeof(int));
-    pthread_mutex_lock(&mutex_envio_kernel_memory);
+    agregar_a_paquete(a_enviar, &(candidato->pid), sizeof(int));
     enviar_paquete(a_enviar, fd_cliente_kernel_Memory);
-    pthread_mutex_unlock(&mutex_envio_kernel_memory);
     eliminar_paquete(a_enviar);
 }
 
@@ -166,6 +171,10 @@ void* planificador_mediano_plazo(void* arg) {
         }
 
         pthread_mutex_unlock(&mutex_desuspension);
+
+        pthread_mutex_lock(&mutex_pids_fallidos);
+        list_clean_and_destroy_elements(pids_fallidos_esta_ronda, free);
+        pthread_mutex_unlock(&mutex_pids_fallidos);
 
         intentar_desuspender();
     }
