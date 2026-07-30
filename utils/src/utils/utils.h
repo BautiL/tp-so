@@ -86,7 +86,8 @@ typedef enum {
     CREACION_NO=51,
     ERROR_DIRECCION_INVALIDA=52,
     ESCRITURA_NO=53,
-    LECTURA_NO=54
+    LECTURA_NO=54,
+    SEGMENTO_ELIMINADO=55
 } op_code;
 
 typedef enum{

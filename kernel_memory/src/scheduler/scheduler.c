@@ -223,6 +223,11 @@ void atender_scheduler(int socket_scheduler) {
             pthread_mutex_lock(&mutex_procesos_memoria);
             eliminar_segmento(pid, sid);
             pthread_mutex_unlock(&mutex_procesos_memoria);
+
+            t_paquete* a_enviar = crear_paquete(SEGMENTO_ELIMINADO);
+            agregar_a_paquete(a_enviar, &pid, sizeof(int));
+            enviar_paquete(a_enviar, memoria->fd_scheduler);
+            
             break;
         }
         case SUSPENDER_PROCESO: {
