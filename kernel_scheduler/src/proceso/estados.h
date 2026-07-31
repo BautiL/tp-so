@@ -38,6 +38,7 @@ extern pthread_mutex_t mutex_exec;
 extern pthread_mutex_t mutex_block;
 extern pthread_mutex_t mutex_exit;
 extern pthread_mutex_t mutex_suspend_ready;
+extern pthread_mutex_t mutex_suspend_block;
 
 extern sem_t procesosBlockeadosPorIO_Sleep;
 extern sem_t procesosBlockeadosPorIO_Stdin;

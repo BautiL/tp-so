@@ -6,6 +6,7 @@
 #include "planificacion/kernel_mutex.h"
 
 int pid_counter = 0;
+pthread_mutex_t mutex_pid_counter = PTHREAD_MUTEX_INITIALIZER;
 int usar_quantum = 0;
 
 bool desuspension_en_curso = false;
@@ -275,22 +276,30 @@ t_pcb* seleccionar_siguiente_proceso(void) {
 }
 
 static void* temporizador_rr(void* arg) {
-    t_quantum_args* data = arg;
+    t_quantum_args* arg_ptr = (t_quantum_args*) arg;
     
+    // Copiamos a variables locales
+    t_cpu* mi_cpu = arg_ptr->cpu;
+    int mi_pid = arg_ptr->pid;
+    int mi_rafaga = arg_ptr->rafaga_id_esperada;
+    
+    // Liberamos la memoria del montón (heap) inmediatamente
+    free(arg_ptr); 
+
     if (quantum > 0) {
         usleep(quantum * 1000);
     }
 
     pthread_mutex_lock(&mutex_cpus);
-    bool sigue_vigente = (data->cpu->pid_ejecutando == data->pid && 
-                          data->cpu->rafaga_id == data->rafaga_id_esperada);
+    // Usamos las variables locales
+    bool sigue_vigente = (mi_cpu->pid_ejecutando == mi_pid && 
+                          mi_cpu->rafaga_id == mi_rafaga);
     pthread_mutex_unlock(&mutex_cpus);
 
     if (sigue_vigente) {
-        enviar_interrupcion(data->cpu, data->pid, INTERRUPCION_FIN_DE_QUANTUM);
+        enviar_interrupcion(mi_cpu, mi_pid, INTERRUPCION_FIN_DE_QUANTUM);
     }
 
-    free(data);
     return NULL;
 }
 

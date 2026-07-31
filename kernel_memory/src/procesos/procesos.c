@@ -184,19 +184,24 @@ void suspender_proceso(uint32_t pid){
         return;
 
     t_list* claves = dictionary_keys(proceso->contexto->tabla_segmentos);
+    bool suspension_completa = true;
 
-    for (int i = 0; i < list_size(claves); i++){
+    for (int i = 0; i < list_size(claves) && suspension_completa; i++){
         char *key = list_get(claves, i);
         t_segmento* segmento = dictionary_get(proceso->contexto->tabla_segmentos, key);
 
-        //log_info(logger, "DEBUG: A punto de mandar a SWAP el segmento %d...", segmento->sid);
-        mover_segmento_a_swap(segmento);
-        //log_info(logger, "DEBUG: SWAP confirmó el guardado del segmento %d!", segmento->sid);
+        if (!mover_segmento_a_swap(segmento)) {
+            suspension_completa = false;
+        }
     }
 
     list_destroy(claves); 
 
-    proceso->suspendido = true;   
+    if (suspension_completa) {
+        proceso->suspendido = true;
+    } else {
+        log_error(logger, "PID %d no se pudo suspender por completo: SWAP sin espacio suficiente.", pid);
+    }
 }
 
 void des_suspender_proceso(uint32_t pid) {

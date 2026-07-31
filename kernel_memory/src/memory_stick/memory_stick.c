@@ -46,10 +46,11 @@ void recibir_tamanio(int socket_memory_stick){
     list_add(memoria->memory_sticks, memory_stick);
     memoria->tamanio_total = memoria->tamanio_total + tamanio;
 
+    int fd_sched = memoria->fd_scheduler;
     pthread_mutex_unlock(&mutex_procesos_memoria);
     op_code disponible = MEMORIA_DISPONIBLE;
     t_paquete* p = crear_paquete(disponible);
-    enviar_paquete(p, memoria->fd_scheduler);
+    enviar_paquete(p, fd_sched);
     eliminar_paquete(p);
 }
 

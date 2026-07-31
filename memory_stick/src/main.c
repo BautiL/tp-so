@@ -90,12 +90,12 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
 }
 
 void* escuchar_al_kernel(void* arg) {
-    socket_kernel = *(int*)arg;
+    int socket_local = *(int*)arg;
     
     log_info(logger_stick, "Hilo dedicado escuchando al Kernel Memory en socket %d", socket_kernel);
     
     while(1) {
-        atender_peticion_cpu(socket_kernel, logger_stick); 
+        atender_peticion_cpu(socket_local, logger_stick); 
     }
     return NULL;
 }
@@ -118,6 +118,7 @@ int main(int argc, char* argv[]) {
     char* ip_kernel_memory = config_get_string_value(config, "IP_ESCUCHA_KERNEL_MEMORY");
     char* puerto_kernel_memory = config_get_string_value(config, "PUERTO_ESCUCHA_KERNEL_MEMORY");
     int fd_kernel = crear_conexion(ip_kernel_memory, puerto_kernel_memory);
+    socket_kernel = fd_kernel;
     char* ip_escucha;
     char* puerto_escucha;
 

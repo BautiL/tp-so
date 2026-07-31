@@ -17,6 +17,7 @@ pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_block = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exit = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_suspend_ready = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_suspend_block = PTHREAD_MUTEX_INITIALIZER;
 
 sem_t procesosBlockeadosPorIO_Sleep;
 sem_t procesosBlockeadosPorIO_Stdin;
@@ -72,6 +73,8 @@ static pthread_mutex_t* obtener_mutex_de_estado(estado_proceso estado){
         return &mutex_exit;
     case SUSP_READY:
         return &mutex_suspend_ready;
+    case SUSP_BLOCK:
+        return &mutex_suspend_block;
     default:
         return NULL; 
     }
@@ -300,8 +303,12 @@ typedef struct {
 static void* temporizador_suspension(void* arg)
 {
     t_args_temporizador* args = (t_args_temporizador*)arg;
+    
+    // Copiamos a variables locales en la pila del hilo
     t_pcb* pcb = args->pcb;
     int mi_ciclo = args->ciclo;
+    
+    // Liberamos inmediatamente la memoria compartida
     free(args);
 
     usleep(timeout * 1000);

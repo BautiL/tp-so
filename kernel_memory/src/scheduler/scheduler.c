@@ -153,7 +153,7 @@ void atender_scheduler(int socket_scheduler) {
         switch (codigo) {
 
         case CREAR_PROCESO: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -175,12 +175,12 @@ void atender_scheduler(int socket_scheduler) {
 
             t_paquete* paquete = crear_paquete(PROCESO_CREADO_OK);
             agregar_a_paquete(paquete, &pid, sizeof(int));
-            enviar_paquete(paquete, memoria->fd_scheduler);
+            enviar_paquete(paquete, socket_scheduler);
             eliminar_paquete(paquete);
             break;
         }
         case FINALIZAR_PROCESO: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -192,7 +192,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case CREAR_SEGMENTO: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -211,7 +211,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case ELIMINAR_SEGMENTO: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
 
             int pid;
             extraer_de_buffer(buffer, &pid, sizeof(int));
@@ -226,12 +226,13 @@ void atender_scheduler(int socket_scheduler) {
 
             t_paquete* a_enviar = crear_paquete(SEGMENTO_ELIMINADO);
             agregar_a_paquete(a_enviar, &pid, sizeof(int));
-            enviar_paquete(a_enviar, memoria->fd_scheduler);
+            enviar_paquete(a_enviar, socket_scheduler);
+            eliminar_paquete(a_enviar);
             
             break;
         }
         case SUSPENDER_PROCESO: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
             pthread_mutex_lock(&mutex_procesos_memoria);
             suspender_proceso(pid);
@@ -240,7 +241,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case DES_SUSPENDER_PROCESO: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
             pthread_mutex_lock(&mutex_procesos_memoria);
             des_suspender_proceso(pid);
@@ -249,7 +250,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case LECTURA_MEMORIA: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
 
             uint32_t pid = extraer_uint32_del_buffer(buffer);
             uint32_t direccion_logica = extraer_uint32_del_buffer(buffer);
@@ -263,7 +264,7 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case ESCRITURA_MEMORIA: {
-            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
+            t_buffer* buffer = recibir_buffer(socket_scheduler);
 
             uint32_t pid = extraer_uint32_del_buffer(buffer);
             uint32_t direccion_logica = extraer_uint32_del_buffer(buffer);
@@ -281,7 +282,7 @@ void atender_scheduler(int socket_scheduler) {
             op_code codigo_rta = escritura_exitosa ? ESCRITURA_OK : ESCRITURA_NO;
             t_paquete* p_ok = crear_paquete(codigo_rta);
             agregar_a_paquete(p_ok, &pid, sizeof(uint32_t));
-            enviar_paquete(p_ok, memoria->fd_scheduler);
+            enviar_paquete(p_ok, socket_scheduler);
             eliminar_paquete(p_ok);
             break;
         }

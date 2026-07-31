@@ -977,7 +977,9 @@ static void handle_syscall(int socket_cliente){
     case INIT_PROC:{
         char* path; 
         int prioridad;
+        pthread_mutex_lock(&mutex_pid_counter);
         int pidNuevoProceso = pid_counter++;
+        pthread_mutex_unlock(&mutex_pid_counter);
 
         path = extraer_string_de_buffer(buffer);
         log_info(logger, "## (%d) - Solicitó INIT_PROC: %s", pidNuevoProceso, path);

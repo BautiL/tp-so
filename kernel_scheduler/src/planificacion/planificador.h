@@ -5,6 +5,7 @@
 #include <semaphore.h>
 
 extern int pid_counter;
+extern pthread_mutex_t mutex_pid_counter;
 extern t_list* procesos_creandose;
 extern pthread_mutex_t mutex_procesos_creandose;
 
