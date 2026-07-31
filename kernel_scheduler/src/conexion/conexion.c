@@ -1065,6 +1065,13 @@ void *atender_cliente(void* args){
                     if (pcb!= NULL)
                     {
                         mover_exec_a_exit(pcb);
+                        t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
+                        agregar_a_paquete(paquete, &(pcb->pid), sizeof(int));
+                        pthread_mutex_lock(&mutex_envio_kernel_memory);
+                        enviar_paquete(paquete, fd_cliente_kernel_Memory);
+                        pthread_mutex_unlock(&mutex_envio_kernel_memory);
+                        eliminar_paquete(paquete);
+                        log_error(logger, "##(%d) finalizó su ejecución con motivo de: Desconexion de cpu",pcb->pid);
                     }
                 }else{
                     sem_wait(&cpus_libres);
