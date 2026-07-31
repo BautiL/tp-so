@@ -44,6 +44,12 @@ void manejar_pedido_instruccion(int socket_cpu) {
     usleep(memoria_config->instruction_delay * 1000);
     t_buffer* buffer = recibir_buffer(socket_cpu);
 
+    if (buffer->stream == NULL) {
+        log_error(logger, "LA CPU SE DESCONECTÓ");
+        eliminar_buffer(buffer);
+        return; 
+    }
+
     uint32_t pid;
     uint32_t pc;
     extraer_de_buffer(buffer, &pid, sizeof(uint32_t));
@@ -51,7 +57,15 @@ void manejar_pedido_instruccion(int socket_cpu) {
 
     log_info(logger, "Pedido instruccion PID=%u PC=%u", pid, pc);
 
+    pthread_mutex_lock(&mutex_procesos_memoria);
     char* instruccion = obtener_instruccion(pid, pc);
+    pthread_mutex_unlock(&mutex_procesos_memoria);
+
+    if(instruccion == NULL) {
+        log_error(logger, "INSTRUCCIÓN NULA");
+        eliminar_buffer(buffer);
+        return; 
+    }
 
     enviar_instruccion(socket_cpu, instruccion);
     free(instruccion);
@@ -207,10 +221,7 @@ void atender_cpu(int socket_cpu){
             }
 
             case SOLICITUD_INSTRUCCION:{
-                // log_info(logger, "Solicitud de instruccion recibida de CPU (FD: %d)", socket_cpu);
-                pthread_mutex_lock(&mutex_procesos_memoria);
                 manejar_pedido_instruccion(socket_cpu);
-                pthread_mutex_unlock(&mutex_procesos_memoria);
                 break;
             }
             default: {

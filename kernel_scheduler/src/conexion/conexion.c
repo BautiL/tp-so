@@ -556,6 +556,35 @@ void* escuchar_kernel_memory(void* arg){
                 }
                 finalizar_syscall_no_bloqueante();
                 break;
+            }
+            case SUSPENSION_OK: {
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                eliminar_buffer(buffer);
+                log_info(logger, "Suspensión exitosa.");
+                break;
+            }
+            case SUSPENSION_NO: {
+                t_buffer* buffer = recibir_buffer(fd_cliente_kernel_Memory);
+                uint32_t pid = extraer_uint32_del_buffer(buffer);
+                eliminar_buffer(buffer);
+
+                t_pcb* pcb = buscar_pcb_block_por_pid(pid);
+
+                if (pcb != NULL) {
+                    pthread_mutex_lock(&mutex_block);
+                    pthread_mutex_lock(&(pcb->mutex_pcb));
+                    if (pcb->estado == SUSP_BLOCK) {
+                        pcb->estado = BLOCK;
+                        log_error(logger, "## (%d) No se pudo suspender (SWAP lleno). Vuelve a BLOCK.", pid);
+                    }
+                    pthread_mutex_unlock(&(pcb->mutex_pcb));
+                    pthread_mutex_unlock(&mutex_block);
+
+                    iniciar_timer_suspension(pcb, pcb->ciclo_bloqueo);
+                } else {
+                    log_warning(logger, "SUSPENSION FALLIDA del PID %d pero no se encontró el pcb.", pid);
+                }
+                break;
             }    
             default:
                 log_warning(logger,"Operacion desconocida de Memory");
@@ -1040,7 +1069,7 @@ void *atender_cliente(void* args){
                 }else{
                     sem_wait(&cpus_libres);
                 }
-                log_error(logger, "CPU (%d) SE DESCONTECTO", cpu->id_cpu);
+                log_error(logger, "CPU (%d) SE DESCONECTO", cpu->id_cpu);
                 eliminar_cpu(cpu);
                 intentar_compactar();
             }

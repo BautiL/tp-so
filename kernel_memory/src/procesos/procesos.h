@@ -37,7 +37,7 @@ void agregar_segmento(t_segmento* nuevo_segmento);
 t_proceso* buscar_proceso(uint32_t pid);
 void crear_proceso(uint32_t pid, int length, char* path);
 void finalizar_proceso(uint32_t pid);
-void suspender_proceso(uint32_t pid);
+bool suspender_proceso(uint32_t pid);
 void des_suspender_proceso(uint32_t pid);
 
 #endif

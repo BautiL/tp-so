@@ -69,7 +69,7 @@ int crear_conexion(char *ip, char* puerto) {
     return socket_cliente;
 }
 
-void iniciar_multiplexacion(int socket_servidor, t_log* logger, void (*procesar_mensaje)(int, t_log*)) {
+void iniciar_multiplexacion(int socket_servidor, t_log* logger, bool (*procesar_mensaje)(int, t_log*)) {
     fd_set master_fds; // Conjunto maestro con todos los sockets activos
     fd_set read_fds;   // Conjunto temporal que usa select()
     int fd_max;        // El número de socket más alto
@@ -110,13 +110,12 @@ void iniciar_multiplexacion(int socket_servidor, t_log* logger, void (*procesar_
                     }
                 } else {
                     // 2. ACTIVIDAD EN UN CLIENTE: Llegó un mensaje o se desconectó
-                    // En lugar de hacer recv acá, le pasamos la pelota a tu módulo
-                    // usando la función callback que nos pasaron por parámetro.
-                    procesar_mensaje(i, logger);
+                    bool sigue_conectado = procesar_mensaje(i, logger);
                     
-                    // Nota: Si el cliente se desconecta, tu función 'procesar_mensaje' 
-                    // debería detectar que recv devolvió 0 o -1, cerrar el socket (close(i)) 
-                    // y luego sacarlo del set maestro con: FD_CLR(i, &master_fds);
+                    // Si el cliente se desconectó, lo sacamos del set maestro
+                    if (!sigue_conectado) {
+                        FD_CLR(i, &master_fds);
+                    }
                 }
             }
         }
@@ -170,14 +169,24 @@ void enviar_paquete(t_paquete* paquete, int socket_cliente) {
 t_buffer* recibir_buffer(int socket_cliente) {
     t_buffer* buffer = malloc(sizeof(t_buffer));
 
-    // 1. Primero recibimos el tamaño del buffer (que mandamos en enviar_paquete)
-    recv(socket_cliente, &(buffer->size), sizeof(int), MSG_WAITALL);
+    // Si falla al leer el tamaño, la conexión se cayó
+    if (recv(socket_cliente, &(buffer->size), sizeof(int), MSG_WAITALL) <= 0) {
+        buffer->size = 0;
+        buffer->stream = NULL;
+        buffer->offset = 0;
+        return buffer; 
+    }
 
-    // 2. Pedimos memoria para el contenido y lo recibimos
     buffer->stream = malloc(buffer->size);
-    recv(socket_cliente, buffer->stream, buffer->size, MSG_WAITALL);
     
-    buffer->offset = 0; // Arrancamos a leer desde el principio
+    // Si falla al leer el contenido, liberamos y marcamos como nulo
+    if (recv(socket_cliente, buffer->stream, buffer->size, MSG_WAITALL) <= 0) {
+        free(buffer->stream);
+        buffer->size = 0;
+        buffer->stream = NULL;
+    }
+    
+    buffer->offset = 0; 
     return buffer;
 }
 

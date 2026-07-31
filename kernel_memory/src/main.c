@@ -4,8 +4,10 @@
 #include "cpu/cpu.h"
 #include "logger/logger.h"
 #include "estructuras/estructuras.h"
+#include <signal.h>
 
 int main(int argc, char* argv[]) {
+    signal(SIGPIPE, SIG_IGN);
 
     t_config* archivo_config = config_create(argv[1]);
 

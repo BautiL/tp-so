@@ -14,13 +14,17 @@ pthread_mutex_t mutex_espacio_memoria = PTHREAD_MUTEX_INITIALIZER;
 int socket_kernel;
 int memory_delay;
 
-void atender_peticion_cpu(int socket_cliente, t_log* logger) {
+bool atender_peticion_cpu(int socket_cliente, t_log* logger) {
     op_code cod_op = recibir_operacion(socket_cliente);
     
-    if (cod_op == -1 && socket_cliente == socket_kernel) {
-        log_error(logger, "Kernel Memory desconectado.");
-        exit(0);
-        return;
+    if (cod_op == -1) {
+        if (socket_cliente == socket_kernel) {
+            log_error(logger, "Kernel Memory desconectado.");
+            exit(0);
+        } else {
+            log_warning(logger, "CPU desconectada del Memory Stick.");
+        }
+        return false;
     }
 
     switch (cod_op) {
@@ -87,15 +91,19 @@ void atender_peticion_cpu(int socket_cliente, t_log* logger) {
             log_warning(logger, "Operación desconocida");
             break;
     }
+
+    return true;
 }
 
 void* escuchar_al_kernel(void* arg) {
-    int socket_local = *(int*)arg;
-    
-    log_info(logger_stick, "Hilo dedicado escuchando al Kernel Memory en socket %d", socket_kernel);
+    int socket_local = *(int*)arg; 
+    log_info(logger_stick, "Hilo dedicado escuchando al Kernel Memory en socket %d", socket_local);
     
     while(1) {
-        atender_peticion_cpu(socket_local, logger_stick); 
+        // Evaluamos el retorno por si el kernel se cae
+        if (!atender_peticion_cpu(socket_local, logger_stick)) {
+            break; 
+        }
     }
     return NULL;
 }

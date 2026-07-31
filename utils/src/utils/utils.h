@@ -87,7 +87,9 @@ typedef enum {
     ERROR_DIRECCION_INVALIDA=52,
     ESCRITURA_NO=53,
     LECTURA_NO=54,
-    SEGMENTO_ELIMINADO=55
+    SEGMENTO_ELIMINADO=55,
+    SUSPENSION_OK=56,
+    SUSPENSION_NO=57
 } op_code;
 
 typedef enum{
@@ -169,7 +171,7 @@ int crear_conexion(char *ip, char* puerto);
  * @param logger Puntero al logger para registrar eventos.
  * @param procesar_mensaje Función callback que se ejecuta cuando llega data de un cliente.
  */
-void iniciar_multiplexacion(int socket_servidor, t_log* logger, void (*procesar_mensaje)(int, t_log*));
+void iniciar_multiplexacion(int socket_servidor, t_log* logger, bool (*procesar_mensaje)(int, t_log*));
 
 t_paquete* crear_paquete(op_code codigo);
 void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);

@@ -7,17 +7,7 @@
 #include "cpu.h"
 
 void loguear_escritura_lectura(int total_bytes, void* valor, uint32_t dir_fisica, char* leer_escribir) {
-    if (total_bytes == 4) {
-        uint32_t valor_numerico = *(uint32_t*)valor;
-        log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %u", pcb_actual->pid, leer_escribir, dir_fisica, valor_numerico);
-    } 
-    else if (total_bytes == 1) {
-        uint8_t valor_numerico = *(uint8_t*)valor;
-        log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %u", pcb_actual->pid, leer_escribir, dir_fisica, valor_numerico);
-    } 
-    else {
-        log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %.*s", pcb_actual->pid, leer_escribir, dir_fisica, total_bytes, (char*)valor);
-    }
+    log_info(logger, "PID: %d - Acción: %s - Dirección Física: %d - Valor: %.*s", pcb_actual->pid, leer_escribir, dir_fisica, total_bytes, (char*)valor);
 }
 
 void escribir_valor_registro(char* nombre_registro, uint32_t valor) {

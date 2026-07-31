@@ -232,12 +232,17 @@ void atender_scheduler(int socket_scheduler) {
             break;
         }
         case SUSPENDER_PROCESO: {
-            t_buffer* buffer = recibir_buffer(socket_scheduler);
+            t_buffer* buffer = recibir_buffer(memoria->fd_scheduler);
             uint32_t pid = extraer_uint32_del_buffer(buffer);
             pthread_mutex_lock(&mutex_procesos_memoria);
-            suspender_proceso(pid);
-            pthread_mutex_unlock(&mutex_procesos_memoria); 
+            bool ok = suspender_proceso(pid);
+            pthread_mutex_unlock(&mutex_procesos_memoria);
             eliminar_buffer(buffer);
+
+            t_paquete* p = crear_paquete(ok ? SUSPENSION_OK : SUSPENSION_NO);
+            agregar_a_paquete(p, &pid, sizeof(uint32_t));
+            enviar_paquete(p, memoria->fd_scheduler);
+            eliminar_paquete(p);
             break;
         }
         case DES_SUSPENDER_PROCESO: {

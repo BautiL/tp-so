@@ -100,4 +100,6 @@ t_pcb* buscar_pcb_exec_por_pid(int pid);
 
 t_pcb* buscar_pcb_ready_por_pid(int pid);
 
+void iniciar_timer_suspension(t_pcb* pcb, int ciclo);
+
 #endif
