@@ -29,7 +29,7 @@ int obtener_tamanio_registro(char* registro) {
 
 int obtener_direccion_fisica(uint32_t dir_logica, uint32_t bytes_a_operar) {
     
-    t_direccion_logica_separada dir_split = separar_direccion(dir_logica, tam_max_segmento); // Ojo que tam_max_segmento lo manda Kernel Memory
+    t_direccion_logica_separada dir_split = separar_direccion(dir_logica, tam_max_segmento);
     
     if (verificar_segmentation_fault(dir_split, bytes_a_operar, pcb_actual->tabla_segmentos)) {
         log_error(logger, "SEGMENTATION FAULT en el proceso %d", pcb_actual->pid);
@@ -162,14 +162,6 @@ t_info_stick* buscar_stick_por_direccion(uint32_t dir_fisica) {
         int nuevo_fd = crear_conexion(ip_nuevo_stick, puerto_nuevo_stick);
         
         if (nuevo_fd != -1) {
-            /* mandar handshake al stick
-            op_code id = HANDSHAKE_CPU;
-            send(nuevo_fd, &id, sizeof(op_code), 0);
-            op_code rta_hs = recibir_operacion(fd_memory_stick);
-            if (rta_hs != HANDSHAKE_OK) {
-                log_warning(logger, "El Memory Stick no respondió el handshake correctamente.");
-            }*/
-
             t_info_stick* nuevo_stick = malloc(sizeof(t_info_stick));
             nuevo_stick->socket_fd = nuevo_fd;
             nuevo_stick->base = base;
@@ -215,7 +207,7 @@ void* leer_memoria_consolidada(uint32_t dir_fisica_inicial, uint32_t total_bytes
             
             actualizar_contexto_en_memoria(pcb_actual, fd_kernel_memory);
             
-            t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO); // (Ajustá este enum al tuyo)
+            t_paquete* paquete_error = crear_paquete(DESALOJO_ERROR_FISICO);
             agregar_a_paquete(paquete_error, &(pcb_actual->pid), sizeof(uint32_t));
             enviar_paquete(paquete_error, fd_kernel_scheduler);
             eliminar_paquete(paquete_error);
@@ -327,7 +319,7 @@ void escribir_memoria_consolidada(uint32_t dir_fisica_inicial, void* datos_a_esc
         t_paquete* paquete = crear_paquete(ESCRITURA_MEMORIA);
         agregar_a_paquete(paquete, &offset_local, sizeof(uint32_t));
         agregar_a_paquete(paquete, &bytes_a_enviar_ahora, sizeof(uint32_t));
-        agregar_a_paquete(paquete, fragmento_a_enviar, bytes_a_enviar_ahora); // Adjuntamos los datos
+        agregar_a_paquete(paquete, fragmento_a_enviar, bytes_a_enviar_ahora);
         
         enviar_paquete(paquete, stick_actual->socket_fd);
         eliminar_paquete(paquete);
@@ -389,10 +381,10 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
 
     if (requiere_traduccion) {
         int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_leer);
-        if (resultado_traduccion == -1) return; // Hubo SEG_FAULT, cortamos ejecución
+        if (resultado_traduccion == -1) return; // Hubo segfault, cortamos ejecución
         dir_fisica = (uint32_t)resultado_traduccion;
     } else {
-        dir_fisica = dir_logica; // Si no hay paginación/segmentación, la lógica es la física
+        dir_fisica = dir_logica; // Si no hay segmentación la lógica es la física
     }
 
     void* datos_crudos = leer_memoria_consolidada(dir_fisica, bytes_a_leer);
@@ -411,8 +403,6 @@ void mov_in(char* registro_destino, bool requiere_traduccion) {
 
 void mov_out(char* registro_origen, bool requiere_traduccion) {
     log_info(logger, "## PID: %d - Ejecutando: %s - %s", pcb_actual->pid, "MOV_OUT", registro_origen);
-    log_warning(logger, "DEBUG MMU: DI vale %d | tam_max_segmento vale %d", 
-            pcb_actual->registros.di, tam_max_segmento);
     uint32_t bytes_a_escribir = obtener_tamanio_registro(registro_origen);
     uint32_t valor_a_escribir = leer_valor_registro(registro_origen);
     
@@ -421,7 +411,7 @@ void mov_out(char* registro_origen, bool requiere_traduccion) {
 
     if (requiere_traduccion) {
         int resultado_traduccion = obtener_direccion_fisica(dir_logica, bytes_a_escribir);
-        if (resultado_traduccion == -1) return; // Hubo SEG_FAULT
+        if (resultado_traduccion == -1) return; // Hubo segfault
         dir_fisica = (uint32_t)resultado_traduccion;
     } else {
         dir_fisica = dir_logica;
