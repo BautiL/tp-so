@@ -283,7 +283,7 @@ static void* temporizador_rr(void* arg) {
     int mi_pid = arg_ptr->pid;
     int mi_rafaga = arg_ptr->rafaga_id_esperada;
     
-    // Liberamos la memoria del montón (heap) inmediatamente
+    // Liberamos la memoria
     free(arg_ptr); 
 
     if (quantum > 0) {

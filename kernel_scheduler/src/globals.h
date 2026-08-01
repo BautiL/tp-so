@@ -34,6 +34,7 @@ extern bool desalojos_enviados;
 extern pthread_mutex_t mutex_bsod;
 extern t_list* pids_fallidos_esta_ronda;
 extern pthread_mutex_t mutex_pids_fallidos;
+extern pthread_cond_t cond_compactacion_finalizada;
 
 //cola de mem_alloc holdeados mientras hay compactación
 typedef struct {

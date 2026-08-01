@@ -304,11 +304,11 @@ static void* temporizador_suspension(void* arg)
 {
     t_args_temporizador* args = (t_args_temporizador*)arg;
     
-    // Copiamos a variables locales en la pila del hilo
+    // Copiamos a variables locales
     t_pcb* pcb = args->pcb;
     int mi_ciclo = args->ciclo;
     
-    // Liberamos inmediatamente la memoria compartida
+    // Liberamos
     free(args);
 
     usleep(timeout * 1000);
@@ -319,9 +319,6 @@ static void* temporizador_suspension(void* arg)
     pthread_mutex_lock(&mutex_block);
     
     // Si sigue bloqueado en el mismo ciclo y no fue cancelado, se suspende
-    // sin excepciones (SLEEP, MUTEX, STDIN o STDOUT). Con direcciones lógicas,
-    // la traducción a física se resuelve en Kernel Memory recién en el momento
-    // real del acceso, restaurando desde SWAP si hace falta.
     if(pcb->estado == BLOCK && !pcb->suspension_cancelada && pcb->ciclo_bloqueo == mi_ciclo)
     {
         pcb->estado = SUSP_BLOCK;

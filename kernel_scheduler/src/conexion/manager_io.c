@@ -42,6 +42,7 @@ void procesar_respuesta_io(t_pcb* pcb,t_buffer* buffer){
             agregar_a_paquete(paquete, &cantidadDeBytes, sizeof(int));
             agregar_a_paquete(paquete, bytes, cantidadDeBytes);
             
+            esperar_si_compactando();
             enviar_paquete(paquete, fd_cliente_kernel_Memory);
             
             free(bytes);
@@ -269,6 +270,7 @@ void* gestionar_io(void* arg){
             agregar_a_paquete(memoria,&(pcb->registro_direccion_logica), sizeof(uint32_t));
             agregar_a_paquete(memoria, &(pcb->cantidad_de_Bytes), sizeof(int));
             pthread_mutex_unlock(&(pcb->mutex_pcb));
+            esperar_si_compactando();
             enviar_paquete(memoria, fd_cliente_kernel_Memory);
             
             eliminar_paquete(memoria);

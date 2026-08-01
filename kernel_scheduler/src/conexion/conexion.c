@@ -40,6 +40,14 @@ void enviar_proceso_a_cpu(int cpu_socket, t_pcb* pcb) {
     log_info(logger, "## (%d) Enviado a CPU %d", pcb->pid, cpu->id_cpu);
 }
 
+void esperar_si_compactando(){
+    pthread_mutex_lock(&mutex_compactacion);
+    while (compactacion_activada) {
+        pthread_cond_wait(&cond_compactacion_finalizada, &mutex_compactacion);
+    }
+    pthread_mutex_unlock(&mutex_compactacion);
+}
+
 void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
     log_info(logger, "Enviando solicitud de creación de proceso a Kernel Memory: PID=%d, Path=%s", pid, path);
     t_paquete* rutaInicial = crear_paquete(CREAR_PROCESO);
@@ -50,6 +58,7 @@ void enviar_inicio_de_proceso_a_memoria(char* path, int pid){
     agregar_a_paquete(rutaInicial, &len, sizeof(int));
     agregar_a_paquete(rutaInicial, path, len);
     
+    esperar_si_compactando();
     pthread_mutex_lock(&mutex_envio_kernel_memory);
     enviar_paquete(rutaInicial, fd_cliente_kernel_Memory);
     pthread_mutex_unlock(&mutex_envio_kernel_memory);
@@ -382,6 +391,7 @@ void* escuchar_kernel_memory(void* arg){
             case COMPACTACION_FINALIZADA:{
                 pthread_mutex_lock(&mutex_compactacion);
                 compactacion_activada = false;
+                pthread_cond_broadcast(&cond_compactacion_finalizada);
                 pthread_mutex_unlock(&mutex_compactacion);
                 confirmacion_compactacion_enviada = false;
 
@@ -941,6 +951,7 @@ static void handle_syscall(int socket_cliente){
         agregar_a_paquete(a_enviar, &pid, sizeof(int));
         agregar_a_paquete(a_enviar, &id_segmento, sizeof(int));
 
+        esperar_si_compactando();
         pthread_mutex_lock(&mutex_envio_kernel_memory);
         enviar_paquete(a_enviar,fd_cliente_kernel_Memory);
         pthread_mutex_unlock(&mutex_envio_kernel_memory);
@@ -1024,6 +1035,8 @@ static void handle_syscall(int socket_cliente){
         mover_exec_a_exit(pcb);
         t_paquete* paquete = crear_paquete(FINALIZAR_PROCESO);
         agregar_a_paquete(paquete, &pid, sizeof(int));
+
+        esperar_si_compactando();
         pthread_mutex_lock(&mutex_envio_kernel_memory);
         enviar_paquete(paquete, fd_cliente_kernel_Memory);
         pthread_mutex_unlock(&mutex_envio_kernel_memory);

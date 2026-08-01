@@ -29,7 +29,7 @@ int main(int argc, char* argv[]) {
     // 3. Pasar el control a hilos
     atender_conexiones_multihilo(fd_servidor);
 
-    // 4. Limpieza (Si por algún motivo el loop se rompe y llega hasta acá)
+    // 4. Limpieza
     log_destroy(logger);
     destruir_estructuras_memoria();
     config_destroy(archivo_config);

@@ -53,10 +53,10 @@ void atender_cliente_nuevo(void *arg)
     case HANDSHAKE_SWAP:
         log_info(logger, "Handshake recibido: SWAP.");
 
-        // 1. Le contestamos al SWAP que lo aceptamos
+        // Le contestamos al SWAP que lo aceptamos
         devolver_handshake(socket_cliente);
 
-        // 2. Esperamos que el SWAP nos mande su información inicial (INFO_SWAP)
+        // Esperamos que el SWAP nos mande su info
         op_code codigo_info;
         int bytes = recv(socket_cliente, &codigo_info, sizeof(op_code), MSG_WAITALL);
 

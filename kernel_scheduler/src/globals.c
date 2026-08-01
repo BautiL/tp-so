@@ -20,6 +20,8 @@ pthread_mutex_t mutex_pids_fallidos = PTHREAD_MUTEX_INITIALIZER;
 t_list* mem_allocs_holdeados = NULL;
 pthread_mutex_t mutex_mem_allocs_holdeados = PTHREAD_MUTEX_INITIALIZER;
 
+pthread_cond_t cond_compactacion_finalizada = PTHREAD_COND_INITIALIZER;
+
 t_algoritmo_planificacion string_a_algoritmo(char* algoritmo){
 
     if(strcmp(algoritmo, "FIFO") == 0){
