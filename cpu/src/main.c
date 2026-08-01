@@ -190,7 +190,7 @@ while (1) {
         t_buffer* buffer = recibir_buffer(fd_kernel_scheduler);
         uint32_t pid_interrumpido = extraer_uint32_del_buffer(buffer);
         eliminar_buffer(buffer);
-        //log_warning(logger, "Interrupción (op=%d, PID=%d) llegó con CPU ociosa. Descartada.",operacion_kernel, pid_interrumpido);
+        log_info(logger, "Interrupción (op=%d, PID=%d) llegó con CPU ociosa. Descartada.",operacion_kernel, pid_interrumpido);
 
     } else {
         log_error(logger, "Se desconectó el Kernel o mandó un código inválido.");
