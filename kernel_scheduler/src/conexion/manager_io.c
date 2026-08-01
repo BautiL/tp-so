@@ -1,6 +1,7 @@
 #include "manager_io.h"
 #include "./globals.h"
 #include "proceso/estados.h"
+#include "conexion/conexion.h"
 
 //Lista de instancias de io
 t_list* lista_io_stdin;
