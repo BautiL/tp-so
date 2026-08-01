@@ -22,9 +22,8 @@ void devolver_interrupcion_al_kernel(uint32_t pid, t_motivo_interrupcion motivo,
             break;
     }
 
-    // Kernel extrae primero motivo, después pid (ese es el orden en handle_proceso_desalojado)
     agregar_a_paquete(paquete, &motivo_desalojo, sizeof(t_motivo_desalojo));
-    agregar_a_paquete(paquete, &pid, sizeof(int)); // int, no uint32_t, para que coincida
+    agregar_a_paquete(paquete, &pid, sizeof(int));
 
     enviar_paquete(paquete, socket_kernel);
     eliminar_paquete(paquete);
